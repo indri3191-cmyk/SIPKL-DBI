@@ -1,0 +1,6 @@
+{
+  "name": "Sistem Informasi PKL SMK Dharma Bhakti Indonesia",
+  "description": "Sistem informasi pengelolaan kegiatan Praktek Kerja Lapangan (PKL) siswa SMK Dharma Bhakti Indonesia kompetensi keahlian Rekayasa Perangkat Lunak.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
