@@ -19,7 +19,7 @@ export function isMysqlDriver(): boolean {
 }
 
 export function getMysqlApiBaseUrl(): string {
-  const configured = (import.meta.env.VITE_MYSQL_API_URL as string | undefined) || '/api';
+  const configured = (import.meta.env.VITE_MYSQL_API_URL as string | undefined) || './api';
   return configured.replace(/\/+$/, '');
 }
 

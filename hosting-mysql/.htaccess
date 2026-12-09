@@ -1,18 +1,19 @@
+DirectoryIndex index.html
+
 <IfModule mod_rewrite.c>
   RewriteEngine On
-  RewriteBase /
 
-  # Pastikan header Authorization diteruskan ke PHP (penting pada Apache + PHP-FPM/CGI di cPanel)
+  # Pastikan header Authorization diteruskan ke PHP (penting pada Apache + PHP-FPM/CGI di cPanel & XAMPP)
   RewriteCond %{HTTP:Authorization} .
   RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
-  # Jangan arahkan request /api/ ke index.html
+  # Jangan arahkan request api/ ke index.html
   RewriteRule ^api/ - [L]
 
-  # SPA Fallback untuk React Router / Vite build
+  # SPA Fallback relatif (bekerja baik di domain utama maupun subfolder seperti localhost/si-pkl/)
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteCond %{REQUEST_FILENAME} !-d
-  RewriteRule . /index.html [L]
+  RewriteRule . index.html [L]
 </IfModule>
 
 # Lindungi file sensitif agar tidak bisa dibuka langsung dari browser

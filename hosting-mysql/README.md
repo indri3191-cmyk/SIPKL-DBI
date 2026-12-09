@@ -35,13 +35,13 @@ Di komputer Anda (pada folder project aplikasi ini):
 1. Buat file `.env.production.local` di root project dengan isi:
    ```env
    VITE_DB_DRIVER=mysql
-   VITE_MYSQL_API_URL=/api
+   VITE_MYSQL_API_URL=./api
    ```
    *(Jika API diletakkan di subdomain berbeda, isi `VITE_MYSQL_API_URL=https://api.domainanda.sch.id/api` dan daftarkan domain frontend ke `allowed_origins` pada `api/config.php`.)*
 2. Jalankan perintah build:
    ```bash
    npm install
-   npm run build
+   npx vite build --base=./
    ```
 3. Perintah di atas akan menghasilkan folder `dist/`.
 
