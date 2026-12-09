@@ -32,6 +32,10 @@ export const JurnalHarianView: React.FC = () => {
   const {
     currentUser,
     getCurrentStudent,
+    getCurrentTeacher,
+    getStudentsForTeacher,
+    getCurrentMentor,
+    getStudentsForMentor,
     students,
     places,
     teachers,
@@ -42,14 +46,25 @@ export const JurnalHarianView: React.FC = () => {
     addJournalDaily,
     updateJournalDaily,
     deleteJournalDaily,
-    validateJournalDaily
+    validateJournalDaily,
+    addToast
   } = useApp();
 
   const isSiswa = currentUser.role === 'siswa';
+  const isMentor = currentUser.role === 'mentor';
+  const isGuru = currentUser.role === 'guru';
   const isAdmin = currentUser.role === 'admin';
   const canCRUD = isSiswa || isAdmin; // CRUD hanya untuk Siswa dan Admin
   const isTeacherOrMentor = currentUser.role === 'guru' || currentUser.role === 'mentor' || currentUser.role === 'admin';
   const currentStudent = getCurrentStudent();
+  const currentTeacher = getCurrentTeacher();
+  const currentMentor = getCurrentMentor();
+  const scopedStudents = isMentor
+    ? getStudentsForMentor(currentMentor)
+    : isGuru
+    ? getStudentsForTeacher(currentTeacher)
+    : students;
+  const scopedStudentIds = new Set(scopedStudents.map(s => s.id));
 
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState<string>('all');
@@ -64,6 +79,7 @@ export const JurnalHarianView: React.FC = () => {
   // Validation modal state
   const [validatingEntry, setValidatingEntry] = useState<JurnalHarian | null>(null);
   const [validationNote, setValidationNote] = useState('');
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
   // Reset pagination on filter or search change
   useEffect(() => {
@@ -84,7 +100,7 @@ export const JurnalHarianView: React.FC = () => {
 
   const handleOpenAdd = () => {
     if (!canCRUD) {
-      alert('Akses Ditolak: Hanya Siswa dan Administrator yang dapat membuat atau mengelola jurnal kegiatan harian.');
+      addToast('Akses Ditolak: Hanya Siswa dan Administrator yang dapat membuat atau mengelola jurnal kegiatan harian.', 'error');
       return;
     }
     setEditingEntry(null);
@@ -101,7 +117,7 @@ export const JurnalHarianView: React.FC = () => {
 
   const handleEdit = (entry: JurnalHarian) => {
     if (!canCRUD) {
-      alert('Akses Ditolak: Hanya Siswa pemilik jurnal dan Administrator yang dapat mengedit jurnal.');
+      addToast('Akses Ditolak: Hanya Siswa pemilik jurnal dan Administrator yang dapat mengedit jurnal.', 'error');
       return;
     }
     setEditingEntry(entry);
@@ -118,22 +134,26 @@ export const JurnalHarianView: React.FC = () => {
 
   const handleDelete = (id: string) => {
     if (!canCRUD) {
-      alert('Akses Ditolak: Hanya Siswa dan Administrator yang dapat menghapus jurnal.');
+      addToast('Akses Ditolak: Hanya Siswa dan Administrator yang dapat menghapus jurnal.', 'error');
       return;
     }
-    if (window.confirm('Apakah Anda yakin ingin menghapus entri jurnal ini?')) {
-      deleteJournalDaily(id);
-    }
+    setDeleteConfirmId(id);
+  };
+
+  const confirmDelete = () => {
+    if (!deleteConfirmId) return;
+    deleteJournalDaily(deleteConfirmId);
+    setDeleteConfirmId(null);
   };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canCRUD) {
-      alert('Akses Ditolak: Anda tidak memiliki izin untuk menyimpan data jurnal.');
+      addToast('Akses Ditolak: Anda tidak memiliki izin untuk menyimpan data jurnal.', 'error');
       return;
     }
     if (!formData.kegiatan.trim()) {
-      alert('Uraian kegiatan tidak boleh kosong!');
+      addToast('Uraian kegiatan tidak boleh kosong!', 'error');
       return;
     }
 
@@ -163,7 +183,7 @@ export const JurnalHarianView: React.FC = () => {
   const handleDisapprove = () => {
     if (!validatingEntry) return;
     if (!validationNote.trim()) {
-      alert('Wajib mengisi catatan perbaikan/alasan jika menolak jurnal!');
+      addToast('Wajib mengisi catatan perbaikan/alasan jika menolak jurnal!', 'error');
       return;
     }
     validateJournalDaily(
@@ -178,6 +198,12 @@ export const JurnalHarianView: React.FC = () => {
 
   // Filter journals
   const filteredJournals = journalsDaily.filter(j => {
+    if (isSiswa) {
+      if (!currentStudent || j.student_id !== currentStudent.id) return false;
+    } else if (isMentor || isGuru) {
+      if (!scopedStudentIds.has(j.student_id)) return false;
+    }
+
     const studentObj = students.find(s => s.id === j.student_id);
     const matchSearch =
       j.kegiatan.toLowerCase().includes(search.toLowerCase()) ||
@@ -185,8 +211,8 @@ export const JurnalHarianView: React.FC = () => {
       (studentObj?.nama.toLowerCase().includes(search.toLowerCase()) ?? false);
 
     const matchStatus = filterStatus === 'all' || j.status_validasi === filterStatus;
-    const matchStudent = isSiswa && currentStudent
-      ? j.student_id === currentStudent.id
+    const matchStudent = isSiswa
+      ? true
       : filterStudent === 'all' || j.student_id === filterStudent;
 
     return matchSearch && matchStatus && matchStudent;
@@ -194,15 +220,19 @@ export const JurnalHarianView: React.FC = () => {
 
   // Approved journals that are eligible for printing
   const approvedJournalsForPrint = journalsDaily.filter(j => {
-    const matchStudent = isSiswa && currentStudent
-      ? j.student_id === currentStudent.id
-      : filterStudent === 'all' || j.student_id === filterStudent;
+    if (isSiswa) {
+      return currentStudent ? j.student_id === currentStudent.id && j.status_validasi === 'approved' : false;
+    }
+    if ((isMentor || isGuru) && !scopedStudentIds.has(j.student_id)) {
+      return false;
+    }
+    const matchStudent = filterStudent === 'all' || j.student_id === filterStudent;
     return matchStudent && j.status_validasi === 'approved';
   });
 
   const handlePrintSingle = (journal: JurnalHarian) => {
     if (journal.status_validasi !== 'approved') {
-      alert('Peringatan: Hanya jurnal dengan status Disetujui (Approved) yang dapat diekspor ke PDF!');
+      addToast('Peringatan: Hanya jurnal dengan status Disetujui (Approved) yang dapat diekspor ke PDF!', 'error');
       return;
     }
     const studentObj = students.find(s => s.id === journal.student_id);
@@ -223,7 +253,7 @@ export const JurnalHarianView: React.FC = () => {
 
   const handlePrintBatch = () => {
     if (approvedJournalsForPrint.length === 0) {
-      alert('Belum ada jurnal kegiatan harian yang berstatus Disetujui (Approved) untuk diekspor ke PDF.');
+      addToast('Belum ada jurnal kegiatan harian yang berstatus Disetujui (Approved) untuk diekspor ke PDF.', 'error');
       return;
     }
     const targetStudent = isSiswa
@@ -345,10 +375,12 @@ export const JurnalHarianView: React.FC = () => {
             <select
               value={filterStudent}
               onChange={e => setFilterStudent(e.target.value)}
-              className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl outline-hidden focus:ring-2 focus:ring-emerald-500 font-medium text-slate-700 max-w-[180px]"
+              className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl outline-hidden focus:ring-2 focus:ring-emerald-500 font-medium text-slate-700 max-w-[200px]"
             >
-              <option value="all">Semua Siswa RPL</option>
-              {students.map(st => (
+              <option value="all">
+                {isMentor ? 'Semua Siswa Bimbingan DUDI' : isGuru ? 'Semua Siswa Bimbingan Anda' : 'Semua Siswa RPL'}
+              </option>
+              {(isMentor || isGuru ? scopedStudents : students).map(st => (
                 <option key={st.id} value={st.id}>{st.nama}</option>
               ))}
             </select>
@@ -823,6 +855,56 @@ export const JurnalHarianView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Delete Confirmation Modal */}
+      {deleteConfirmId && (() => {
+        const targetJournal = journalsDaily.find(j => j.id === deleteConfirmId);
+        const targetStudent = targetJournal ? students.find(s => s.id === targetJournal.student_id) : undefined;
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div className="flex-1">
+                  <h3 className="text-sm font-bold text-slate-900">Konfirmasi Hapus Jurnal Harian</h3>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                    Apakah Anda yakin ingin menghapus entri jurnal harian{' '}
+                    {targetStudent ? <strong className="text-slate-900">{targetStudent.nama}</strong> : 'ini'}{' '}
+                    {targetJournal ? <>tanggal <strong className="text-slate-900">{targetJournal.tanggal}</strong></> : ''}?
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDeleteConfirmId(null)}
+                  className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setDeleteConfirmId(null)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition-colors cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmDelete}
+                  className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Ya, Hapus Jurnal
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
     </div>
   );

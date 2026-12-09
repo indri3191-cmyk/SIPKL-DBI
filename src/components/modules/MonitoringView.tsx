@@ -25,26 +25,45 @@ import { Monitoring, MonitoringAspects } from '../../types';
 export const MonitoringView: React.FC = () => {
   const {
     currentUser,
+    getCurrentStudent,
+    getCurrentMentor,
+    getStudentsForMentor,
     getCurrentTeacher,
+    getStudentsForTeacher,
     students,
     teachers,
     places,
     monitorings,
     addMonitoring,
     updateMonitoring,
-    deleteMonitoring
+    deleteMonitoring,
+    addToast
   } = useApp();
 
+  const isSiswa = currentUser.role === 'siswa';
+  const isMentor = currentUser.role === 'mentor';
+  const isGuruOnly = currentUser.role === 'guru';
   const isGuru = currentUser.role === 'guru' || currentUser.role === 'admin';
+  const currentStudent = getCurrentStudent();
+  const currentMentor = getCurrentMentor();
   const currentTeacher = getCurrentTeacher();
+  const scopedStudents = isMentor
+    ? getStudentsForMentor(currentMentor)
+    : isGuruOnly
+    ? getStudentsForTeacher(currentTeacher)
+    : students;
+  const scopedStudentIds = new Set(scopedStudents.map(s => s.id));
 
   const [search, setSearch] = useState('');
-  const [filterStudent, setFilterStudent] = useState('all');
+  const [filterStudent, setFilterStudent] = useState(
+    isSiswa && currentStudent ? currentStudent.id : 'all'
+  );
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 25; // 25 data per page
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
   const defaultAspects: MonitoringAspects = {
     kehadiran: 90,
@@ -68,7 +87,7 @@ export const MonitoringView: React.FC = () => {
     hasil_catatan: string;
     saran_tindak_lanjut: string;
   }>({
-    student_id: students[0]?.id || '',
+    student_id: scopedStudents[0]?.id || '',
     guru_id: currentTeacher?.id || teachers[0]?.id || '',
     tanggal: new Date().toISOString().split('T')[0],
     tipe_kunjungan: 'Langsung (On-Site)',
@@ -99,9 +118,13 @@ export const MonitoringView: React.FC = () => {
   }, [search, filterStudent]);
 
   const handleOpenAdd = () => {
+    if (scopedStudents.length === 0) {
+      addToast('Belum ada siswa bimbingan yang terdaftar untuk Anda.', 'error');
+      return;
+    }
     setEditingId(null);
     setFormData({
-      student_id: students[0]?.id || '',
+      student_id: scopedStudents[0]?.id || '',
       guru_id: currentTeacher?.id || teachers[0]?.id || '',
       tanggal: new Date().toISOString().split('T')[0],
       tipe_kunjungan: 'Langsung (On-Site)',
@@ -158,8 +181,12 @@ export const MonitoringView: React.FC = () => {
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!formData.student_id) {
+      addToast('Pilih siswa bimbingan terlebih dahulu!', 'error');
+      return;
+    }
     if (!formData.hasil_catatan.trim()) {
-      alert('Hasil catatan pengamatan wajib diisi!');
+      addToast('Hasil catatan pengamatan wajib diisi!', 'error');
       return;
     }
 
@@ -181,13 +208,23 @@ export const MonitoringView: React.FC = () => {
   };
 
   const filtered = monitorings.filter(m => {
+    if (isSiswa) {
+      if (!currentStudent || m.student_id !== currentStudent.id) {
+        return false;
+      }
+    } else if (isMentor || isGuruOnly) {
+      if (!scopedStudentIds.has(m.student_id)) {
+        return false;
+      }
+    }
+
     const std = students.find(s => s.id === m.student_id);
     const matchSearch =
       m.hasil_catatan.toLowerCase().includes(search.toLowerCase()) ||
       m.saran_tindak_lanjut.toLowerCase().includes(search.toLowerCase()) ||
       (std?.nama.toLowerCase().includes(search.toLowerCase()) ?? false);
 
-    const matchStudent = filterStudent === 'all' || m.student_id === filterStudent;
+    const matchStudent = isSiswa ? true : filterStudent === 'all' || m.student_id === filterStudent;
     return matchSearch && matchStudent;
   });
 
@@ -243,23 +280,27 @@ export const MonitoringView: React.FC = () => {
           <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
           <input
             type="text"
-            placeholder="Cari catatan pengamatan atau nama siswa..."
+            placeholder={isSiswa ? 'Cari catatan pengamatan atau saran...' : 'Cari catatan pengamatan atau nama siswa...'}
             value={search}
             onChange={e => setSearch(e.target.value)}
             className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl outline-hidden focus:ring-2 focus:ring-emerald-500"
           />
         </div>
 
-        <select
-          value={filterStudent}
-          onChange={e => setFilterStudent(e.target.value)}
-          className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl outline-hidden focus:ring-2 focus:ring-emerald-500 font-medium text-slate-700"
-        >
-          <option value="all">Semua Siswa RPL</option>
-          {students.map(st => (
-            <option key={st.id} value={st.id}>{st.nama} ({st.kelas})</option>
-          ))}
-        </select>
+        {!isSiswa && (
+          <select
+            value={filterStudent}
+            onChange={e => setFilterStudent(e.target.value)}
+            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl outline-hidden focus:ring-2 focus:ring-emerald-500 font-medium text-slate-700"
+          >
+            <option value="all">
+              {isMentor ? 'Semua Siswa Bimbingan DUDI' : isGuruOnly ? 'Semua Siswa Bimbingan Anda' : 'Semua Siswa RPL'}
+            </option>
+            {(isMentor || isGuruOnly ? scopedStudents : students).map(st => (
+              <option key={st.id} value={st.id}>{st.nama} ({st.kelas})</option>
+            ))}
+          </select>
+        )}
       </div>
 
       {/* Monitoring List */}
@@ -268,7 +309,11 @@ export const MonitoringView: React.FC = () => {
           <div className="bg-white p-12 rounded-2xl border border-slate-200 text-center text-slate-400">
             <Eye className="w-12 h-12 mx-auto mb-2 text-slate-300" />
             <p className="text-sm font-semibold text-slate-600">Belum ada data monitoring pengamatan.</p>
-            <p className="text-xs text-slate-400 mt-1">Guru pembimbing dapat menginput form pengamatan dengan tombol di atas.</p>
+            <p className="text-xs text-slate-400 mt-1">
+              {isSiswa
+                ? 'Hasil monitoring Anda akan tampil setelah guru pembimbing menginput form pengamatan.'
+                : 'Guru pembimbing dapat menginput form pengamatan dengan tombol di atas.'}
+            </p>
           </div>
         ) : (
           paginatedMonitorings.map(mon => {
@@ -319,10 +364,8 @@ export const MonitoringView: React.FC = () => {
                           <Edit2 className="w-4 h-4" />
                         </button>
                         <button
-                          onClick={() => {
-                            if (window.confirm('Hapus sesi monitoring ini?')) deleteMonitoring(mon.id);
-                          }}
-                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                          onClick={() => setDeleteConfirmId(mon.id)}
+                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
                           title="Hapus Data"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -521,7 +564,7 @@ export const MonitoringView: React.FC = () => {
                     onChange={e => setFormData({ ...formData, student_id: e.target.value })}
                     className="w-full p-2.5 border border-slate-300 rounded-xl outline-hidden focus:ring-2 focus:ring-emerald-500 font-medium"
                   >
-                    {students.map(st => {
+                    {scopedStudents.map(st => {
                       const pl = places.find(p => p.id === st.tempat_pkl_id);
                       return (
                         <option key={st.id} value={st.id}>
@@ -741,6 +784,59 @@ export const MonitoringView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Delete Confirmation Modal */}
+      {deleteConfirmId && (() => {
+        const targetMon = monitorings.find(m => m.id === deleteConfirmId);
+        const targetStudent = targetMon ? students.find(s => s.id === targetMon.student_id) : undefined;
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div className="flex-1">
+                  <h3 className="text-sm font-bold text-slate-900">Konfirmasi Hapus Sesi Monitoring</h3>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                    Apakah Anda yakin ingin menghapus data monitoring{' '}
+                    {targetStudent ? <strong className="text-slate-900">{targetStudent.nama}</strong> : 'ini'}{' '}
+                    {targetMon ? <>({targetMon.tipe_kunjungan} - {targetMon.tanggal})</> : ''}?
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDeleteConfirmId(null)}
+                  className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setDeleteConfirmId(null)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition-colors cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    deleteMonitoring(deleteConfirmId);
+                    setDeleteConfirmId(null);
+                  }}
+                  className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Ya, Hapus Monitoring
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
     </div>
   );

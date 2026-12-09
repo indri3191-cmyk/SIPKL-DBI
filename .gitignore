@@ -6,3 +6,4 @@ coverage/
 *.log
 .env*
 !.env.example
+hosting-mysql/api/config.php

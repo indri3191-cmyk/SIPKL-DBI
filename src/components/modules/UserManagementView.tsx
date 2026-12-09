@@ -51,6 +51,7 @@ export const UserManagementView: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isResetModalOpen, setIsResetModalOpen] = useState(false);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
+  const [deleteTargetUser, setDeleteTargetUser] = useState<User | null>(null);
   const [showPassword, setShowPassword] = useState(false);
   const [newCustomPassword, setNewCustomPassword] = useState('');
 
@@ -122,7 +123,7 @@ export const UserManagementView: React.FC = () => {
     setFormData({
       nama: user.nama,
       email: user.email,
-      password: user.password,
+      password: user.password || '',
       role: user.role
     });
     setShowPassword(false);
@@ -138,7 +139,7 @@ export const UserManagementView: React.FC = () => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.nama || !formData.email) {
-      alert('Nama dan Email wajib diisi!');
+      addToast('Nama dan Email wajib diisi!', 'error');
       return;
     }
 
@@ -153,7 +154,7 @@ export const UserManagementView: React.FC = () => {
     } else {
       // Create
       if (!formData.password) {
-        alert('Password wajib diisi!');
+        addToast('Password wajib diisi!', 'error');
         return;
       }
       addUser(formData);
@@ -163,25 +164,28 @@ export const UserManagementView: React.FC = () => {
 
   const handleDelete = (user: User) => {
     if (user.id === currentUser?.id) {
-      alert('Anda tidak dapat menghapus akun Anda sendiri yang sedang aktif digunakan.');
+      addToast('Anda tidak dapat menghapus akun Anda sendiri yang sedang aktif digunakan.', 'error');
       return;
     }
 
-    if (window.confirm(`Yakin ingin menghapus user ${user.nama} (${user.email})?`)) {
-      deleteUser(user.id);
-    }
+    setDeleteTargetUser(user);
+  };
+
+  const confirmDeleteUser = () => {
+    if (!deleteTargetUser) return;
+    deleteUser(deleteTargetUser.id);
+    setDeleteTargetUser(null);
   };
 
   const handleConfirmReset = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedUser) return;
     if (!newCustomPassword.trim()) {
-      alert('Password baru tidak boleh kosong.');
+      addToast('Password baru tidak boleh kosong.', 'error');
       return;
     }
     resetUserPassword(selectedUser.id, newCustomPassword);
     setIsResetModalOpen(false);
-    alert(`Password untuk ${selectedUser.nama} berhasil direset menjadi: ${newCustomPassword}`);
   };
 
   // Role Badge Styling Helper
@@ -784,6 +788,62 @@ export const UserManagementView: React.FC = () => {
               </div>
             </form>
 
+          </div>
+        </div>
+      )}
+
+      {/* Delete User Confirmation Modal */}
+      {deleteTargetUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-sm font-bold text-slate-900">Konfirmasi Hapus Pengguna</h3>
+                <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                  Yakin ingin menghapus akun pengguna{' '}
+                  <strong className="text-slate-900">{deleteTargetUser.nama}</strong>{' '}
+                  (<span className="font-mono">{deleteTargetUser.email}</span>)?
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteTargetUser(null)}
+                className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">Peran (Role):</span>
+                {getRoleBadge(deleteTargetUser.role)}
+              </div>
+              <div className="text-[11px] text-slate-500 pt-1">
+                Relasi: <span className="font-medium text-slate-700">{getLinkedEntityInfo(deleteTargetUser).label}</span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setDeleteTargetUser(null)}
+                className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition-colors cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteUser}
+                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Ya, Hapus Pengguna
+              </button>
+            </div>
           </div>
         </div>
       )}

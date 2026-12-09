@@ -28,45 +28,47 @@ export const KehadiranView: React.FC = () => {
   const {
     currentUser,
     getCurrentStudent,
+    getCurrentTeacher,
+    getStudentsForTeacher,
     getCurrentMentor,
+    getStudentsForMentor,
     students,
     places,
     mentors,
     attendances,
     addAttendance,
     updateAttendance,
-    deleteAttendance
+    deleteAttendance,
+    addToast
   } = useApp();
 
   const isSiswa = currentUser.role === 'siswa';
   const isMentor = currentUser.role === 'mentor';
+  const isGuru = currentUser.role === 'guru';
   const isAdmin = currentUser.role === 'admin';
 
   // Rule: CRUD presensi kehadiran HANYA dapat dilakukan oleh role Administrator dan Pembimbing DUDI (Guru & Siswa tidak bisa)
   const canCRUD = isAdmin || isMentor;
 
   const currentStudent = getCurrentStudent();
+  const currentTeacher = getCurrentTeacher();
   const currentMentor = getCurrentMentor();
 
-  // Filter list siswa yang berhak dipilih saat input/edit presensi:
-  // - Jika Mentor DUDI: hanya siswa yang tempat PKL-nya sesuai dengan tempat perusahaan mentor tersebut.
-  // - Jika Admin: seluruh siswa.
+  // Filter list siswa yang sesuai dengan Pembimbing DUDI atau Guru Pembimbing
   const eligibleStudentsForForm = React.useMemo(() => {
     if (isMentor) {
-      if (currentMentor && currentMentor.tempat_pkl_id) {
-        return students.filter(s => s.tempat_pkl_id === currentMentor.tempat_pkl_id);
-      }
-      // Fallback: match by company name or mentor ID if any
-      const matchedPlace = places.find(p => 
-        currentMentor && (p.id === currentMentor.tempat_pkl_id || (p.kontak_person && p.kontak_person.toLowerCase().includes(currentUser.nama.toLowerCase())))
-      );
-      if (matchedPlace) {
-        return students.filter(s => s.tempat_pkl_id === matchedPlace.id);
-      }
-      return students.filter(s => s.mentor_id === currentMentor?.id);
+      return getStudentsForMentor(currentMentor);
+    }
+    if (isGuru) {
+      return getStudentsForTeacher(currentTeacher);
     }
     return students;
-  }, [isMentor, currentMentor, currentUser, students, places]);
+  }, [isMentor, isGuru, currentMentor, currentTeacher, students, mentors, getStudentsForMentor, getStudentsForTeacher]);
+
+  const scopedStudentIds = React.useMemo(
+    () => new Set(eligibleStudentsForForm.map(s => s.id)),
+    [eligibleStudentsForForm]
+  );
 
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState<string>('all');
@@ -79,6 +81,7 @@ export const KehadiranView: React.FC = () => {
   // Modal states
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [editingAttendance, setEditingAttendance] = useState<Attendance | null>(null);
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
   // Helper untuk mendapatkan nama lokasi otomatis dari relasi tabel Siswa -> Tempat PKL
   const getAutoLocationForStudent = (studentId: string): string => {
@@ -104,12 +107,12 @@ export const KehadiranView: React.FC = () => {
 
   const handleOpenAdd = () => {
     if (!canCRUD) {
-      alert('Akses Ditolak: Hanya Role Administrator dan Pembimbing DUDI yang dapat menginput presensi kehadiran.');
+      addToast('Akses Ditolak: Hanya Role Administrator dan Pembimbing DUDI yang dapat menginput presensi kehadiran.', 'error');
       return;
     }
 
     if (eligibleStudentsForForm.length === 0) {
-      alert('Tidak ada data siswa yang terdaftar di tempat PKL perusahaan Anda.');
+      addToast('Tidak ada data siswa yang terdaftar di tempat PKL perusahaan Anda.', 'error');
       return;
     }
 
@@ -133,7 +136,7 @@ export const KehadiranView: React.FC = () => {
 
   const handleOpenEdit = (att: Attendance) => {
     if (!canCRUD) {
-      alert('Akses Ditolak: Anda tidak memiliki izin untuk mengedit presensi.');
+      addToast('Akses Ditolak: Anda tidak memiliki izin untuk mengedit presensi.', 'error');
       return;
     }
     setEditingAttendance(att);
@@ -150,12 +153,16 @@ export const KehadiranView: React.FC = () => {
 
   const handleDelete = (id: string) => {
     if (!canCRUD) {
-      alert('Akses Ditolak: Anda tidak memiliki izin untuk menghapus presensi.');
+      addToast('Akses Ditolak: Anda tidak memiliki izin untuk menghapus presensi.', 'error');
       return;
     }
-    if (window.confirm('Apakah Anda yakin ingin menghapus data presensi kehadiran ini?')) {
-      deleteAttendance(id);
-    }
+    setDeleteConfirmId(id);
+  };
+
+  const confirmDelete = () => {
+    if (!deleteConfirmId) return;
+    deleteAttendance(deleteConfirmId);
+    setDeleteConfirmId(null);
   };
 
   const handleStudentChange = (selectedStudentId: string) => {
@@ -170,12 +177,12 @@ export const KehadiranView: React.FC = () => {
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canCRUD) {
-      alert('Akses Ditolak: Hanya Pembimbing DUDI dan Administrator yang dapat menyimpan presensi.');
+      addToast('Akses Ditolak: Hanya Pembimbing DUDI dan Administrator yang dapat menyimpan presensi.', 'error');
       return;
     }
 
     if (!formData.student_id) {
-      alert('Harap pilih siswa yang akan dipresensi.');
+      addToast('Harap pilih siswa yang akan dipresensi.', 'error');
       return;
     }
 
@@ -204,6 +211,12 @@ export const KehadiranView: React.FC = () => {
 
   // Filtered attendances
   const filtered = attendances.filter(a => {
+    if (isSiswa) {
+      if (!currentStudent || a.student_id !== currentStudent.id) return false;
+    } else if (isMentor || isGuru) {
+      if (!scopedStudentIds.has(a.student_id)) return false;
+    }
+
     const std = students.find(s => s.id === a.student_id);
     const matchSearch =
       a.keterangan.toLowerCase().includes(search.toLowerCase()) ||
@@ -212,23 +225,38 @@ export const KehadiranView: React.FC = () => {
       (std?.nama.toLowerCase().includes(search.toLowerCase()) ?? false);
 
     const matchStatus = filterStatus === 'all' || a.status === filterStatus;
-    const matchStudent = isSiswa && currentStudent
-      ? a.student_id === currentStudent.id
+    const matchStudent = isSiswa
+      ? true
       : filterStudent === 'all' || a.student_id === filterStudent;
 
     return matchSearch && matchStatus && matchStudent;
   });
 
-  // Calculate attendance metrics
-  const activeStudentId = isSiswa && currentStudent ? currentStudent.id : filterStudent !== 'all' ? filterStudent : null;
-  const targetAttendances = activeStudentId ? attendances.filter(a => a.student_id === activeStudentId) : attendances;
+  // Calculate attendance metrics scoped to current user's accessible students
+  const activeStudentId = isSiswa
+    ? (currentStudent?.id || null)
+    : filterStudent !== 'all'
+    ? filterStudent
+    : null;
+
+  const targetAttendances = React.useMemo(() => {
+    if (isSiswa) {
+      return currentStudent ? attendances.filter(a => a.student_id === currentStudent.id) : [];
+    }
+    if (isMentor || isGuru) {
+      return activeStudentId
+        ? attendances.filter(a => a.student_id === activeStudentId && scopedStudentIds.has(a.student_id))
+        : attendances.filter(a => scopedStudentIds.has(a.student_id));
+    }
+    return activeStudentId ? attendances.filter(a => a.student_id === activeStudentId) : attendances;
+  }, [isSiswa, isMentor, isGuru, currentStudent, attendances, activeStudentId, scopedStudentIds]);
 
   const countHadir = targetAttendances.filter(a => a.status === 'hadir').length;
   const countIzin = targetAttendances.filter(a => a.status === 'izin').length;
   const countSakit = targetAttendances.filter(a => a.status === 'sakit').length;
   const countAlpa = targetAttendances.filter(a => a.status === 'alpa').length;
-  const totalPresensi = targetAttendances.length || 1;
-  const persentaseHadir = Math.round((countHadir / totalPresensi) * 100);
+  const totalPresensi = targetAttendances.length;
+  const persentaseHadir = totalPresensi > 0 ? Math.round((countHadir / totalPresensi) * 100) : 0;
 
   // Pagination Calculations
   const totalItems = filtered.length;
@@ -369,9 +397,9 @@ export const KehadiranView: React.FC = () => {
               className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl outline-hidden focus:ring-2 focus:ring-emerald-500 font-medium text-slate-700"
             >
               <option value="all">
-                {isMentor ? 'Semua Siswa di Perusahaan Anda' : 'Semua Siswa RPL'}
+                {isMentor ? 'Semua Siswa di Perusahaan Anda' : isGuru ? 'Semua Siswa Bimbingan Anda' : 'Semua Siswa RPL'}
               </option>
-              {(isMentor ? eligibleStudentsForForm : students).map(st => (
+              {(isMentor || isGuru ? eligibleStudentsForForm : students).map(st => (
                 <option key={st.id} value={st.id}>{st.nama} ({st.kelas})</option>
               ))}
             </select>
@@ -744,6 +772,56 @@ export const KehadiranView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Delete Confirmation Modal */}
+      {deleteConfirmId && (() => {
+        const targetAtt = attendances.find(a => a.id === deleteConfirmId);
+        const targetStudent = targetAtt ? students.find(s => s.id === targetAtt.student_id) : undefined;
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs">
+            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-100 space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div className="flex-1">
+                  <h3 className="text-sm font-bold text-slate-900">Konfirmasi Hapus Data Presensi</h3>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                    Apakah Anda yakin ingin menghapus data presensi{' '}
+                    {targetStudent ? <strong className="text-slate-900">{targetStudent.nama}</strong> : 'ini'}{' '}
+                    {targetAtt ? <>pada tanggal <strong className="text-slate-900">{targetAtt.tanggal}</strong> ({targetAtt.status.toUpperCase()})</> : ''}?
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDeleteConfirmId(null)}
+                  className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setDeleteConfirmId(null)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs rounded-xl transition-colors cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmDelete}
+                  className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Ya, Hapus Presensi
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
     </div>
   );

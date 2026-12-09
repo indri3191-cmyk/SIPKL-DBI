@@ -1,0 +1,27 @@
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+
+  # Pastikan header Authorization diteruskan ke PHP (penting pada Apache + PHP-FPM/CGI di cPanel)
+  RewriteCond %{HTTP:Authorization} .
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+  # Jangan arahkan request /api/ ke index.html
+  RewriteRule ^api/ - [L]
+
+  # SPA Fallback untuk React Router / Vite build
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule . /index.html [L]
+</IfModule>
+
+# Lindungi file sensitif agar tidak bisa dibuka langsung dari browser
+<FilesMatch "^(config\.php|config\.example\.php|schema\.sql)$">
+  <IfModule mod_authz_core.c>
+    Require all denied
+  </IfModule>
+  <IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+  </IfModule>
+</FilesMatch>

@@ -26,32 +26,39 @@ export const PrintableScoreSheet: React.FC<PrintableScoreSheetProps> = ({
     window.print();
   };
 
-  const finalScore = score ? score.total_score : 91.5;
-  const predikat = score ? score.predikat : 'A (Sangat Memuaskan)';
-  const nilaiMentor = score ? score.mentor_avg : 91.2;
-  const nilaiGuru = score ? score.guru_avg : 92.0;
+  const finalScore = score ? score.total_score : 0;
+  const predikat = score ? score.predikat : 'D (Perlu Remedial PKL)';
+  const nilaiMentor = score ? score.mentor_avg : 0;
+  const nilaiGuru = score ? score.guru_avg : 0;
   const isLulus = finalScore >= 60 && !predikat.startsWith('D');
 
+  const getKategori = (val: number) => {
+    if (val >= 85) return 'Amat Baik';
+    if (val >= 75) return 'Baik';
+    if (val >= 60) return 'Cukup';
+    return 'Kurang';
+  };
+
   const mentorAspects = score?.mentor_scores || {
-    disiplin: 90,
-    tanggung_jawab: 92,
-    etika: 95,
-    teknis: 92,
-    komunikasi: 88,
-    kerja_sama: 90,
-    inisiatif: 88,
-    ketelitian: 90,
-    adaptasi: 95,
-    kualitas_kerja: 94
+    disiplin: 0,
+    tanggung_jawab: 0,
+    etika: 0,
+    teknis: 0,
+    komunikasi: 0,
+    kerja_sama: 0,
+    inisiatif: 0,
+    ketelitian: 0,
+    adaptasi: 0,
+    kualitas_kerja: 0
   };
 
   const guruAspects = score?.guru_scores || {
-    jurnal: 92,
-    sikap: 95,
-    monitoring: 92,
-    laporan: 90,
-    kompetensi: 94,
-    presentasi: 90
+    jurnal: 0,
+    sikap: 0,
+    monitoring: 0,
+    laporan: 0,
+    kompetensi: 0,
+    presentasi: 0
   };
 
   return (
@@ -183,7 +190,7 @@ export const PrintableScoreSheet: React.FC<PrintableScoreSheetProps> = ({
                       <td className="border border-slate-300 px-3 py-1">{r.name}</td>
                       <td className="border border-slate-300 px-3 py-1 text-center font-bold">{r.val}</td>
                       <td className="border border-slate-300 px-3 py-1 text-center font-semibold text-emerald-800">
-                        {r.val >= 85 ? 'Amat Baik' : 'Baik'}
+                        {getKategori(r.val)}
                       </td>
                     </tr>
                   ))}
@@ -220,7 +227,7 @@ export const PrintableScoreSheet: React.FC<PrintableScoreSheetProps> = ({
                       <td className="border border-slate-300 px-3 py-1">{r.name}</td>
                       <td className="border border-slate-300 px-3 py-1 text-center font-bold">{r.val}</td>
                       <td className="border border-slate-300 px-3 py-1 text-center font-semibold text-blue-800">
-                        {r.val >= 85 ? 'Amat Baik' : 'Baik'}
+                        {getKategori(r.val)}
                       </td>
                     </tr>
                   ))}

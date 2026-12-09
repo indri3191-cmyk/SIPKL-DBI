@@ -35,12 +35,20 @@ import {
 } from '../data/initialData';
 import {
   COLLECTIONS,
+  isMysqlDriver,
   fetchCollection,
   saveDocument,
   removeDocument,
   seedInitialCollectionIfEmpty,
   seedSettingsIfEmpty
-} from '../lib/firestoreService';
+} from '../lib/dataService';
+import {
+  mysqlLogin,
+  mysqlCheckBootstrapStatus,
+  mysqlBootstrapAdmin,
+  setApiSessionToken,
+  getApiSessionToken
+} from '../lib/mysqlApiService';
 
 interface Toast {
   id: string;
@@ -98,12 +106,17 @@ interface AppContextType {
   getCurrentStudent: () => Student | undefined;
   getTeacherById: (id: string) => Guru | undefined;
   getCurrentTeacher: () => Guru | undefined;
+  getStudentsForTeacher: (teacher?: Guru) => Student[];
   getMentorById: (id: string) => Mentor | undefined;
   getCurrentMentor: () => Mentor | undefined;
+  getStudentsForMentor: (mentor?: Mentor) => Student[];
   getPlaceById: (id: string) => TempatPKL | undefined;
 
   // Actions
-  login: (identifier: string, password?: string) => boolean;
+  isMysqlMode: boolean;
+  needsMysqlBootstrap: boolean;
+  bootstrapMysqlAdmin: (nama: string, email: string, password: string) => Promise<{ ok: boolean; message?: string }>;
+  login: (identifier: string, password?: string) => Promise<boolean>;
   logout: () => void;
   switchUser: (userId: string) => void;
   getDatabaseHealth: () => DatabaseHealthInfo;
@@ -120,12 +133,12 @@ interface AppContextType {
   ) => User;
 
   // CRUD Master
-  addStudent: (student: Omit<Student, 'id'>) => void;
-  updateStudent: (id: string, student: Partial<Student>) => void;
+  addStudent: (student: Omit<Student, 'id'>) => boolean;
+  updateStudent: (id: string, student: Partial<Student>) => boolean;
   deleteStudent: (id: string) => void;
   
   addPlace: (place: Omit<TempatPKL, 'id'>) => void;
-  updatePlace: (id: string, place: Partial<TempatPKL>) => void;
+  updatePlace: (id: string, place: Partial<TempatPKL>) => boolean;
   deletePlace: (id: string) => void;
 
   addTeacher: (teacher: Omit<Guru, 'id'>) => void;
@@ -209,8 +222,11 @@ function loadSessionUser(users: User[]): User | null {
 }
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [users, setUsers] = useState<User[]>(() => loadFromStorage('users', INITIAL_USERS));
+  const isMysqlMode = isMysqlDriver();
+  const [users, setUsers] = useState<User[]>(() => (isMysqlMode ? [] : loadFromStorage('users', INITIAL_USERS)));
   const [currentUser, setCurrentUser] = useState<User | null>(() => {
+    // In MySQL API mode, Bearer tokens live strictly in memory so do not restore unauthenticated sessionStorage user
+    if (isMysqlMode && !getApiSessionToken()) return null;
     return loadSessionUser(users);
   });
 
@@ -219,32 +235,112 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [isCloudLoading, setIsCloudLoading] = useState(true);
   const [isCloudSynced, setIsCloudSynced] = useState(false);
+  const [needsMysqlBootstrap, setNeedsMysqlBootstrap] = useState(false);
 
   // Entities state
-  const [students, setStudents] = useState<Student[]>(() => loadFromStorage('students', INITIAL_STUDENTS));
-  const [teachers, setTeachers] = useState<Guru[]>(() => loadFromStorage('teachers', INITIAL_GURU));
-  const [mentors, setMentors] = useState<Mentor[]>(() => loadFromStorage('mentors', INITIAL_MENTORS));
-  const [places, setPlaces] = useState<TempatPKL[]>(() => loadFromStorage('places', INITIAL_TEMPAT_PKL));
+  const [students, setStudents] = useState<Student[]>(() => (isMysqlMode ? [] : loadFromStorage('students', INITIAL_STUDENTS)));
+  const [teachers, setTeachers] = useState<Guru[]>(() => (isMysqlMode ? [] : loadFromStorage('teachers', INITIAL_GURU)));
+  const [mentors, setMentors] = useState<Mentor[]>(() => (isMysqlMode ? [] : loadFromStorage('mentors', INITIAL_MENTORS)));
+  const [places, setPlaces] = useState<TempatPKL[]>(() => (isMysqlMode ? [] : loadFromStorage('places', INITIAL_TEMPAT_PKL)));
   
-  const [journalsDaily, setJournalsDaily] = useState<JurnalHarian[]>(() => loadFromStorage('journals_daily', INITIAL_JOURNALS_DAILY));
-  const [journalsWeekly, setJournalsWeekly] = useState<JurnalMingguan[]>(() => loadFromStorage('journals_weekly', INITIAL_JOURNALS_WEEKLY));
-  const [attendances, setAttendances] = useState<Attendance[]>(() => loadFromStorage('attendances', INITIAL_ATTENDANCES));
-  const [monitorings, setMonitorings] = useState<Monitoring[]>(() => loadFromStorage('monitorings', INITIAL_MONITORINGS));
-  const [scores, setScores] = useState<Score[]>(() => loadFromStorage('scores', INITIAL_SCORES));
-  const [reflections, setReflections] = useState<Reflection[]>(() => loadFromStorage('reflections', INITIAL_REFLECTIONS));
+  const [journalsDaily, setJournalsDaily] = useState<JurnalHarian[]>(() => (isMysqlMode ? [] : loadFromStorage('journals_daily', INITIAL_JOURNALS_DAILY)));
+  const [journalsWeekly, setJournalsWeekly] = useState<JurnalMingguan[]>(() => (isMysqlMode ? [] : loadFromStorage('journals_weekly', INITIAL_JOURNALS_WEEKLY)));
+  const [attendances, setAttendances] = useState<Attendance[]>(() => (isMysqlMode ? [] : loadFromStorage('attendances', INITIAL_ATTENDANCES)));
+  const [monitorings, setMonitorings] = useState<Monitoring[]>(() => (isMysqlMode ? [] : loadFromStorage('monitorings', INITIAL_MONITORINGS)));
+  const [scores, setScores] = useState<Score[]>(() => (isMysqlMode ? [] : loadFromStorage('scores', INITIAL_SCORES)));
+  const [reflections, setReflections] = useState<Reflection[]>(() => (isMysqlMode ? [] : loadFromStorage('reflections', INITIAL_REFLECTIONS)));
   const [schoolSettings, setSchoolSettings] = useState<SchoolSettings>(() => loadFromStorage('school_settings', INITIAL_SCHOOL_SETTINGS));
-  const [kompetensiRPL, setKompetensiRPL] = useState<KompetensiRPL[]>(() => loadFromStorage('kompetensi_rpl', INITIAL_KOMPETENSI_RPL));
+  const [kompetensiRPL, setKompetensiRPL] = useState<KompetensiRPL[]>(() => (isMysqlMode ? [] : loadFromStorage('kompetensi_rpl', INITIAL_KOMPETENSI_RPL)));
 
   const hasInitializedFromCloud = useRef(false);
 
-  // Initial Cloud Firestore Data Load & Seeding
+  const loadAllCollectionsFromBackend = async () => {
+    const [
+      cloudUsers,
+      cloudStudents,
+      cloudTeachers,
+      cloudMentors,
+      cloudPlaces,
+      cloudKompetensi,
+      cloudJournalsDaily,
+      cloudJournalsWeekly,
+      cloudAttendances,
+      cloudMonitorings,
+      cloudScores,
+      cloudReflections,
+      cloudSettingsDocs
+    ] = await Promise.all([
+      fetchCollection<User>(COLLECTIONS.USERS),
+      fetchCollection<Student>(COLLECTIONS.STUDENTS),
+      fetchCollection<Guru>(COLLECTIONS.TEACHERS),
+      fetchCollection<Mentor>(COLLECTIONS.MENTORS),
+      fetchCollection<TempatPKL>(COLLECTIONS.PLACES),
+      fetchCollection<KompetensiRPL>(COLLECTIONS.KOMPETENSI_RPL),
+      fetchCollection<JurnalHarian>(COLLECTIONS.JOURNALS_DAILY),
+      fetchCollection<JurnalMingguan>(COLLECTIONS.JOURNALS_WEEKLY),
+      fetchCollection<Attendance>(COLLECTIONS.ATTENDANCES),
+      fetchCollection<Monitoring>(COLLECTIONS.MONITORINGS),
+      fetchCollection<Score>(COLLECTIONS.SCORES),
+      fetchCollection<Reflection>(COLLECTIONS.REFLECTIONS),
+      fetchCollection<SchoolSettings & { id: string }>(COLLECTIONS.SCHOOL_SETTINGS)
+    ]);
+
+    if (isMysqlMode) {
+      setUsers(cloudUsers);
+      setStudents(cloudStudents);
+      setTeachers(cloudTeachers);
+      setMentors(cloudMentors);
+      setPlaces(cloudPlaces);
+      setKompetensiRPL(cloudKompetensi);
+      setJournalsDaily(cloudJournalsDaily);
+      setJournalsWeekly(cloudJournalsWeekly);
+      setAttendances(cloudAttendances);
+      setMonitorings(cloudMonitorings);
+      setScores(cloudScores);
+      setReflections(cloudReflections);
+      if (cloudSettingsDocs.length > 0) setSchoolSettings(cloudSettingsDocs[0]);
+      return;
+    }
+
+    if (cloudUsers.length > 0) setUsers(cloudUsers);
+    if (cloudStudents.length > 0) setStudents(cloudStudents);
+    if (cloudTeachers.length > 0) setTeachers(cloudTeachers);
+    if (cloudMentors.length > 0) setMentors(cloudMentors);
+    if (cloudPlaces.length > 0) setPlaces(cloudPlaces);
+    if (cloudKompetensi.length > 0) setKompetensiRPL(cloudKompetensi);
+    if (cloudJournalsDaily.length > 0) setJournalsDaily(cloudJournalsDaily);
+    if (cloudJournalsWeekly.length > 0) setJournalsWeekly(cloudJournalsWeekly);
+    if (cloudAttendances.length > 0) setAttendances(cloudAttendances);
+    if (cloudMonitorings.length > 0) setMonitorings(cloudMonitorings);
+    if (cloudScores.length > 0) setScores(cloudScores);
+    if (cloudReflections.length > 0) setReflections(cloudReflections);
+    if (cloudSettingsDocs.length > 0) {
+      const mainConf = cloudSettingsDocs[0];
+      setSchoolSettings(mainConf);
+    }
+  };
+
+  // Initial Database Load & Seeding
   useEffect(() => {
-    async function initFirestoreData() {
+    async function initDatabaseData() {
       if (hasInitializedFromCloud.current) return;
       hasInitializedFromCloud.current = true;
 
       try {
         setIsCloudLoading(true);
+
+        if (isMysqlMode) {
+          const [bootstrapRes, publicSettings] = await Promise.all([
+            mysqlCheckBootstrapStatus(),
+            fetchCollection<SchoolSettings & { id: string }>(COLLECTIONS.SCHOOL_SETTINGS)
+          ]);
+          setNeedsMysqlBootstrap(bootstrapRes.needs_bootstrap);
+          if (publicSettings.length > 0) {
+            setSchoolSettings(publicSettings[0]);
+          }
+          setIsCloudSynced(bootstrapRes.ok);
+          return;
+        }
 
         // 1. Seed initial data if collections are empty in Firestore
         await Promise.all([
@@ -263,64 +359,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           seedSettingsIfEmpty(COLLECTIONS.SCHOOL_SETTINGS, 'main_config', INITIAL_SCHOOL_SETTINGS)
         ]);
 
-        // 2. Fetch fresh real-time data from Firestore
-        const [
-          cloudUsers,
-          cloudStudents,
-          cloudTeachers,
-          cloudMentors,
-          cloudPlaces,
-          cloudKompetensi,
-          cloudJournalsDaily,
-          cloudJournalsWeekly,
-          cloudAttendances,
-          cloudMonitorings,
-          cloudScores,
-          cloudReflections,
-          cloudSettingsDocs
-        ] = await Promise.all([
-          fetchCollection<User>(COLLECTIONS.USERS),
-          fetchCollection<Student>(COLLECTIONS.STUDENTS),
-          fetchCollection<Guru>(COLLECTIONS.TEACHERS),
-          fetchCollection<Mentor>(COLLECTIONS.MENTORS),
-          fetchCollection<TempatPKL>(COLLECTIONS.PLACES),
-          fetchCollection<KompetensiRPL>(COLLECTIONS.KOMPETENSI_RPL),
-          fetchCollection<JurnalHarian>(COLLECTIONS.JOURNALS_DAILY),
-          fetchCollection<JurnalMingguan>(COLLECTIONS.JOURNALS_WEEKLY),
-          fetchCollection<Attendance>(COLLECTIONS.ATTENDANCES),
-          fetchCollection<Monitoring>(COLLECTIONS.MONITORINGS),
-          fetchCollection<Score>(COLLECTIONS.SCORES),
-          fetchCollection<Reflection>(COLLECTIONS.REFLECTIONS),
-          fetchCollection<SchoolSettings & { id: string }>(COLLECTIONS.SCHOOL_SETTINGS)
-        ]);
-
-        if (cloudUsers.length > 0) setUsers(cloudUsers);
-        if (cloudStudents.length > 0) setStudents(cloudStudents);
-        if (cloudTeachers.length > 0) setTeachers(cloudTeachers);
-        if (cloudMentors.length > 0) setMentors(cloudMentors);
-        if (cloudPlaces.length > 0) setPlaces(cloudPlaces);
-        if (cloudKompetensi.length > 0) setKompetensiRPL(cloudKompetensi);
-        if (cloudJournalsDaily.length > 0) setJournalsDaily(cloudJournalsDaily);
-        if (cloudJournalsWeekly.length > 0) setJournalsWeekly(cloudJournalsWeekly);
-        if (cloudAttendances.length > 0) setAttendances(cloudAttendances);
-        if (cloudMonitorings.length > 0) setMonitorings(cloudMonitorings);
-        if (cloudScores.length > 0) setScores(cloudScores);
-        if (cloudReflections.length > 0) setReflections(cloudReflections);
-        if (cloudSettingsDocs.length > 0) {
-          const mainConf = cloudSettingsDocs[0];
-          setSchoolSettings(mainConf);
-        }
-
+        // 2. Fetch fresh data from Firestore
+        await loadAllCollectionsFromBackend();
         setIsCloudSynced(true);
       } catch (err) {
-        console.warn('Could not complete full Firestore synchronization:', err);
+        console.warn('Could not complete database synchronization:', err);
       } finally {
         setIsCloudLoading(false);
       }
     }
 
-    initFirestoreData();
-  }, []);
+    initDatabaseData();
+  }, [isMysqlMode]);
 
   // Sync to localStorage
   useEffect(() => { saveToStorage('users', users); }, [users]);
@@ -362,12 +412,97 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const getStudentById = (id: string) => students.find(s => s.id === id);
   const getCurrentStudent = () => currentUser ? students.find(s => s.user_id === currentUser.id) : undefined;
   const getTeacherById = (id: string) => teachers.find(t => t.id === id);
-  const getCurrentTeacher = () => currentUser ? teachers.find(t => t.user_id === currentUser.id) : undefined;
+  const getCurrentTeacher = () => {
+    if (!currentUser) return undefined;
+    return (
+      teachers.find(t => t.user_id === currentUser.id) ||
+      teachers.find(t => t.nama.trim().toLowerCase() === currentUser.nama.trim().toLowerCase())
+    );
+  };
+  const getStudentsForTeacher = (targetTeacher?: Guru): Student[] => {
+    const teacher = targetTeacher ?? getCurrentTeacher();
+    if (!teacher) return [];
+    return students.filter(st => st.guru_id === teacher.id);
+  };
   const getMentorById = (id: string) => mentors.find(m => m.id === id);
-  const getCurrentMentor = () => currentUser ? mentors.find(m => m.user_id === currentUser.id) : undefined;
+  const getCurrentMentor = () => {
+    if (!currentUser) return undefined;
+    return (
+      mentors.find(m => m.user_id === currentUser.id) ||
+      mentors.find(m => m.nama.trim().toLowerCase() === currentUser.nama.trim().toLowerCase())
+    );
+  };
+  const getStudentsForMentor = (targetMentor?: Mentor): Student[] => {
+    const mentor = targetMentor ?? getCurrentMentor();
+    if (!mentor) return [];
+
+    return students.filter(st => {
+      const sameMentor = Boolean(mentor.id) && st.mentor_id === mentor.id;
+      const samePlace = Boolean(mentor.tempat_pkl_id) && st.tempat_pkl_id === mentor.tempat_pkl_id;
+
+      if (mentor.tempat_pkl_id) {
+        // Siswa harus ditempatkan di tempat PKL pembimbing DUDI ini
+        if (!samePlace) return false;
+        // Cocok langsung dengan mentor_id pembimbing ini
+        if (sameMentor) return true;
+        // Jika siswa belum ditentukan mentor_id-nya, ikut pembimbing di tempat PKL tersebut
+        if (!st.mentor_id) return true;
+        // Jika mentor_id menunjuk pembimbing lain yang juga di tempat PKL yang sama, kecualikan
+        const assignedMentor = mentors.find(m => m.id === st.mentor_id);
+        if (assignedMentor && assignedMentor.tempat_pkl_id === mentor.tempat_pkl_id) {
+          return false;
+        }
+        // Fallback jika mentor_id lama tidak sinkron dengan tempat PKL aktual siswa
+        return true;
+      }
+
+      return sameMentor;
+    });
+  };
   const getPlaceById = (id: string) => places.find(p => p.id === id);
 
-  const login = (identifier: string, password?: string): boolean => {
+  const bootstrapMysqlAdmin = async (
+    nama: string,
+    email: string,
+    password: string
+  ): Promise<{ ok: boolean; message?: string }> => {
+    const res = await mysqlBootstrapAdmin({ nama, email, password });
+    if (res.ok && res.user) {
+      setNeedsMysqlBootstrap(false);
+      setIsCloudLoading(true);
+      try {
+        await loadAllCollectionsFromBackend();
+        setIsCloudSynced(true);
+      } finally {
+        setIsCloudLoading(false);
+      }
+      setCurrentUser(res.user);
+      setActiveTab('dashboard');
+      addToast(`Akun Admin utama ${res.user.nama} berhasil diaktifkan di MySQL!`, 'success');
+      return { ok: true };
+    }
+    return { ok: false, message: res.message };
+  };
+
+  const login = async (identifier: string, password?: string): Promise<boolean> => {
+    if (isMysqlMode) {
+      const res = await mysqlLogin(identifier.trim(), password || '');
+      if (res.ok && res.user) {
+        setIsCloudLoading(true);
+        try {
+          await loadAllCollectionsFromBackend();
+          setIsCloudSynced(true);
+        } finally {
+          setIsCloudLoading(false);
+        }
+        setCurrentUser(res.user);
+        setActiveTab('dashboard');
+        addToast(`Selamat datang kembali, ${res.user.nama}! (${res.user.role.toUpperCase()})`, 'success');
+        return true;
+      }
+      return false;
+    }
+
     const cleanId = identifier.trim().toLowerCase();
     
     // Find matching user by email
@@ -407,6 +542,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const logout = () => {
+    if (isMysqlMode) {
+      setApiSessionToken(null);
+    }
     setCurrentUser(null);
     sessionStorage.removeItem(STORAGE_KEY_PREFIX + 'session_user');
     localStorage.removeItem(STORAGE_KEY_PREFIX + 'current_user');
@@ -453,7 +591,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const totalRecords = Object.values(collections).reduce((a, b) => a + b, 0);
     return {
       isHealthy: true,
-      engine: 'Google Cloud Firestore Realtime Database',
+      engine: isMysqlMode
+        ? 'MySQL Database (Hosting REST API)'
+        : 'Google Cloud Firestore Realtime Database',
       totalCollections: 13,
       totalRecords,
       collections,
@@ -564,12 +704,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const existingUser = users.find(u => u.id === currentUserId || (customData?.email && u.email.toLowerCase() === customData.email.toLowerCase()));
 
     if (existingUser) {
-      // Update existing user
+      // Update existing user (avoid overwriting hashed server password if no new password was provided)
+      const resolvedPassword = customData?.password?.trim()
+        ? customData.password.trim()
+        : existingUser.password;
       const updatedUser: User = {
         ...existingUser,
         nama: customData?.nama || targetName || existingUser.nama,
         email: customData?.email || existingUser.email,
-        password: customData?.password || existingUser.password || 'password123',
+        ...(resolvedPassword ? { password: resolvedPassword } : {}),
         role: assignedRole
       };
       setUsers(prev => prev.map(u => u.id === existingUser.id ? updatedUser : u));
@@ -605,31 +748,81 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Master CRUD
-  const addStudent = (studentData: Omit<Student, 'id'>) => {
+  const addStudent = (studentData: Omit<Student, 'id'>): boolean => {
+    if (studentData.tempat_pkl_id) {
+      const targetPlace = places.find(p => p.id === studentData.tempat_pkl_id);
+      if (targetPlace) {
+        const occupiedCount = students.filter(s => s.tempat_pkl_id === targetPlace.id).length;
+        if (occupiedCount >= targetPlace.kuota) {
+          addToast(
+            `Ditolak: Kuota di ${targetPlace.nama_tempat} sudah penuh (${occupiedCount}/${targetPlace.kuota} siswa).`,
+            'error'
+          );
+          return false;
+        }
+      }
+    }
+
     const newId = `std-${Date.now()}`;
     const newStudent: Student = { ...studentData, id: newId };
+    const initialScore: Score = {
+      id: `scr-${Date.now()}`,
+      student_id: newId,
+      mentor_scores: { ...ZERO_MENTOR_SCORES },
+      mentor_avg: 0,
+      guru_scores: { ...ZERO_GURU_SCORES },
+      guru_avg: 0,
+      mentor_weight: 60,
+      guru_weight: 40,
+      total_score: 0,
+      predikat: calculatePredicate(0),
+      catatan_kelulusan: '',
+      updated_at: new Date().toISOString().replace('T', ' ').slice(0, 16)
+    };
     setStudents(prev => [newStudent, ...prev]);
     saveDocument(COLLECTIONS.STUDENTS, newStudent);
-    addToast(`Data siswa ${newStudent.nama} berhasil ditambahkan ke database cloud.`);
+    setScores(prev => [...prev, initialScore]);
+    saveDocument(COLLECTIONS.SCORES, initialScore);
+    addToast(`Data siswa ${newStudent.nama} berhasil ditambahkan ke database cloud (nilai awal 0).`);
+    return true;
   };
 
-  const updateStudent = (id: string, updateData: Partial<Student>) => {
-    setStudents(prev => {
-      const target = prev.find(s => s.id === id);
-      if (target) {
-        const updated = { ...target, ...updateData };
-        saveDocument(COLLECTIONS.STUDENTS, updated);
-        return prev.map(s => s.id === id ? updated : s);
+  const updateStudent = (id: string, updateData: Partial<Student>): boolean => {
+    const target = students.find(s => s.id === id);
+    if (!target) return false;
+
+    if (updateData.tempat_pkl_id && updateData.tempat_pkl_id !== target.tempat_pkl_id) {
+      const targetPlace = places.find(p => p.id === updateData.tempat_pkl_id);
+      if (targetPlace) {
+        const occupiedCount = students.filter(
+          s => s.tempat_pkl_id === targetPlace.id && s.id !== id
+        ).length;
+        if (occupiedCount >= targetPlace.kuota) {
+          addToast(
+            `Ditolak: Kuota di ${targetPlace.nama_tempat} sudah penuh (${occupiedCount}/${targetPlace.kuota} siswa).`,
+            'error'
+          );
+          return false;
+        }
       }
-      return prev;
-    });
+    }
+
+    const updated = { ...target, ...updateData };
+    setStudents(prev => prev.map(s => s.id === id ? updated : s));
+    saveDocument(COLLECTIONS.STUDENTS, updated);
     addToast('Data siswa berhasil diperbarui di database cloud.');
+    return true;
   };
 
   const deleteStudent = (id: string) => {
     const target = students.find(s => s.id === id);
+    const targetScores = scores.filter(sc => sc.student_id === id);
     setStudents(prev => prev.filter(s => s.id !== id));
     removeDocument(COLLECTIONS.STUDENTS, id);
+    if (targetScores.length > 0) {
+      setScores(prev => prev.filter(sc => sc.student_id !== id));
+      targetScores.forEach(sc => removeDocument(COLLECTIONS.SCORES, sc.id));
+    }
     addToast(`Data siswa ${target?.nama || ''} telah dihapus dari database cloud.`, 'info');
   };
 
@@ -641,17 +834,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addToast(`Tempat PKL ${placeData.nama_tempat} berhasil ditambahkan ke database cloud.`);
   };
 
-  const updatePlace = (id: string, updateData: Partial<TempatPKL>) => {
-    setPlaces(prev => {
-      const target = prev.find(p => p.id === id);
-      if (target) {
-        const updated = { ...target, ...updateData };
-        saveDocument(COLLECTIONS.PLACES, updated);
-        return prev.map(p => p.id === id ? updated : p);
+  const updatePlace = (id: string, updateData: Partial<TempatPKL>): boolean => {
+    const target = places.find(p => p.id === id);
+    if (!target) return false;
+
+    if (updateData.kuota !== undefined) {
+      if (updateData.kuota < 1) {
+        addToast('Ditolak: Kuota tempat PKL minimal 1 siswa.', 'error');
+        return false;
       }
-      return prev;
-    });
+      const occupiedCount = students.filter(s => s.tempat_pkl_id === id).length;
+      if (updateData.kuota < occupiedCount) {
+        addToast(
+          `Ditolak: Kuota tidak boleh lebih kecil dari siswa yang sudah terisi (${occupiedCount} siswa).`,
+          'error'
+        );
+        return false;
+      }
+    }
+
+    const updated = { ...target, ...updateData };
+    setPlaces(prev => prev.map(p => p.id === id ? updated : p));
+    saveDocument(COLLECTIONS.PLACES, updated);
     addToast('Informasi Tempat PKL berhasil diperbarui di database cloud.');
+    return true;
   };
 
   const deletePlace = (id: string) => {
@@ -914,6 +1120,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Scoring
+  const ZERO_MENTOR_SCORES: MentorScoreAspects = {
+    disiplin: 0,
+    tanggung_jawab: 0,
+    etika: 0,
+    teknis: 0,
+    komunikasi: 0,
+    kerja_sama: 0,
+    inisiatif: 0,
+    ketelitian: 0,
+    adaptasi: 0,
+    kualitas_kerja: 0
+  };
+
+  const ZERO_GURU_SCORES: GuruScoreAspects = {
+    jurnal: 0,
+    sikap: 0,
+    monitoring: 0,
+    laporan: 0,
+    kompetensi: 0,
+    presentasi: 0
+  };
+
   const calculatePredicate = (score: number): Score['predikat'] => {
     if (score >= 85) return 'A (Sangat Memuaskan)';
     if (score >= 75) return 'B (Memuaskan)';
@@ -922,6 +1150,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const saveMentorScore = (studentId: string, aspects: MentorScoreAspects, note?: string) => {
+    if (!currentUser || (currentUser.role !== 'mentor' && currentUser.role !== 'admin')) {
+      addToast('Akses Ditolak: Hanya Pembimbing DUDI dan Administrator yang dapat menyimpan nilai DUDI.', 'error');
+      return;
+    }
     const vals = Object.values(aspects);
     const avg = Number((vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(2));
     
@@ -941,16 +1173,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           mentor_avg: avg,
           total_score: total,
           predikat,
-          catatan_kelulusan: note || existing.catatan_kelulusan,
+          catatan_kelulusan: note !== undefined ? note : existing.catatan_kelulusan,
           updated_at: new Date().toISOString().replace('T', ' ').slice(0, 16)
         };
         saveDocument(COLLECTIONS.SCORES, updated);
         return prev.map(s => s.student_id === studentId ? updated : s);
       } else {
-        const defaultGuruScores: GuruScoreAspects = {
-          jurnal: 85, sikap: 85, monitoring: 85, laporan: 85, kompetensi: 85, presentasi: 85
-        };
-        const gAvg = 85;
+        const defaultGuruScores: GuruScoreAspects = { ...ZERO_GURU_SCORES };
+        const gAvg = 0;
         const tot = Number(((avg * 0.6) + (gAvg * 0.4)).toFixed(2));
         const newScore: Score = {
           id: `scr-${Date.now()}`,
@@ -963,7 +1193,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           guru_weight: 40,
           total_score: tot,
           predikat: calculatePredicate(tot),
-          catatan_kelulusan: note || 'Penilaian pembimbing lapangan tersimpan.',
+          catatan_kelulusan: note || '',
           updated_at: new Date().toISOString().replace('T', ' ').slice(0, 16)
         };
         saveDocument(COLLECTIONS.SCORES, newScore);
@@ -974,6 +1204,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const saveGuruScore = (studentId: string, aspects: GuruScoreAspects, note?: string) => {
+    if (!currentUser || (currentUser.role !== 'guru' && currentUser.role !== 'admin')) {
+      addToast('Akses Ditolak: Hanya Guru Pembimbing dan Administrator yang dapat menyimpan nilai Guru.', 'error');
+      return;
+    }
     const vals = Object.values(aspects);
     const avg = Number((vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(2));
     
@@ -993,16 +1227,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           guru_avg: avg,
           total_score: total,
           predikat,
-          catatan_kelulusan: note || existing.catatan_kelulusan,
+          catatan_kelulusan: note !== undefined ? note : existing.catatan_kelulusan,
           updated_at: new Date().toISOString().replace('T', ' ').slice(0, 16)
         };
         saveDocument(COLLECTIONS.SCORES, updated);
         return prev.map(s => s.student_id === studentId ? updated : s);
       } else {
-        const defaultMentorScores: MentorScoreAspects = {
-          disiplin: 85, tanggung_jawab: 85, etika: 85, teknis: 85, komunikasi: 85, kerja_sama: 85, inisiatif: 85, ketelitian: 85, adaptasi: 85, kualitas_kerja: 85
-        };
-        const mAvg = 85;
+        const defaultMentorScores: MentorScoreAspects = { ...ZERO_MENTOR_SCORES };
+        const mAvg = 0;
         const tot = Number(((mAvg * 0.6) + (avg * 0.4)).toFixed(2));
         const newScore: Score = {
           id: `scr-${Date.now()}`,
@@ -1015,7 +1247,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           guru_weight: 40,
           total_score: tot,
           predikat: calculatePredicate(tot),
-          catatan_kelulusan: note || 'Penilaian guru pembimbing tersimpan.',
+          catatan_kelulusan: note || '',
           updated_at: new Date().toISOString().replace('T', ' ').slice(0, 16)
         };
         saveDocument(COLLECTIONS.SCORES, newScore);
@@ -1105,9 +1337,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         getCurrentStudent,
         getTeacherById,
         getCurrentTeacher,
+        getStudentsForTeacher,
         getMentorById,
         getCurrentMentor,
+        getStudentsForMentor,
         getPlaceById,
+        isMysqlMode,
+        needsMysqlBootstrap,
+        bootstrapMysqlAdmin,
         login,
         logout,
         switchUser,

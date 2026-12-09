@@ -12,7 +12,7 @@ import {
 import { useApp } from '../../context/AppContext';
 
 export const LoginPage: React.FC = () => {
-  const { login, schoolSettings } = useApp();
+  const { login, schoolSettings, isMysqlMode, needsMysqlBootstrap, bootstrapMysqlAdmin } = useApp();
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -20,7 +20,27 @@ export const LoginPage: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  // First-run MySQL Admin bootstrap state
+  const [adminNama, setAdminNama] = useState('Administrator PKL');
+  const [adminEmail, setAdminEmail] = useState('');
+  const [adminPassword, setAdminPassword] = useState('');
+
+  const handleBootstrapSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage('');
+    if (!adminNama.trim() || !adminEmail.trim() || adminPassword.length < 6) {
+      setErrorMessage('Lengkapi nama, email valid, dan kata sandi minimal 6 karakter.');
+      return;
+    }
+    setIsLoading(true);
+    const result = await bootstrapMysqlAdmin(adminNama.trim(), adminEmail.trim(), adminPassword);
+    setIsLoading(false);
+    if (!result.ok) {
+      setErrorMessage(result.message || 'Gagal membuat akun admin pertama.');
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage('');
 
@@ -36,14 +56,11 @@ export const LoginPage: React.FC = () => {
 
     setIsLoading(true);
 
-    // Simulate brief processing for smooth UX
-    setTimeout(() => {
-      const success = login(identifier.trim(), password);
-      setIsLoading(false);
-      if (!success) {
-        setErrorMessage('Email atau kata sandi tidak cocok. Pastikan data yang Anda masukkan benar.');
-      }
-    }, 350);
+    const success = await login(identifier.trim(), password);
+    setIsLoading(false);
+    if (!success) {
+      setErrorMessage('Email atau kata sandi tidak cocok. Pastikan data yang Anda masukkan benar.');
+    }
   };
 
   return (
@@ -105,6 +122,55 @@ export const LoginPage: React.FC = () => {
               </div>
             )}
 
+            {isMysqlMode && needsMysqlBootstrap ? (
+              <form onSubmit={handleBootstrapSubmit} className="space-y-4">
+                <div className="p-3 rounded-xl bg-emerald-900/30 border border-emerald-500/40 text-emerald-200 text-xs leading-relaxed">
+                  <strong>Aktivasi Database MySQL Pertama Kali:</strong> Belum ada akun Administrator di database MySQL Anda. Buat akun Admin utama di bawah ini untuk mengunci sistem.
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">Nama Lengkap Admin</label>
+                  <input
+                    type="text"
+                    value={adminNama}
+                    onChange={e => setAdminNama(e.target.value)}
+                    placeholder="Contoh: Drs. H. Bambang Sudarmono"
+                    className="w-full px-3.5 py-2.5 bg-slate-900/80 border border-slate-700 rounded-xl text-slate-100 placeholder-slate-500 text-sm focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">Email Login Admin</label>
+                  <input
+                    type="email"
+                    value={adminEmail}
+                    onChange={e => setAdminEmail(e.target.value)}
+                    placeholder="admin@sekolah.sch.id"
+                    className="w-full px-3.5 py-2.5 bg-slate-900/80 border border-slate-700 rounded-xl text-slate-100 placeholder-slate-500 text-sm focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1.5">Kata Sandi Admin (min. 6 karakter)</label>
+                  <input
+                    type="password"
+                    value={adminPassword}
+                    onChange={e => setAdminPassword(e.target.value)}
+                    placeholder="Buat sandi yang kuat..."
+                    className="w-full px-3.5 py-2.5 bg-slate-900/80 border border-slate-700 rounded-xl text-slate-100 placeholder-slate-500 text-sm focus:outline-hidden focus:ring-2 focus:ring-emerald-500"
+                    minLength={6}
+                    required
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold rounded-xl text-sm shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  <LogIn className="w-4 h-4" />
+                  <span>{isLoading ? 'Menyimpan...' : 'Aktifkan Akun Admin & Masuk'}</span>
+                </button>
+              </form>
+            ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
               {/* Identifier Input (Email / NISN / NIP) */}
               <div>
@@ -183,6 +249,7 @@ export const LoginPage: React.FC = () => {
                 )}
               </button>
             </form>
+            )}
 
             <div className="pt-2 text-center border-t border-slate-700/60">
               <p className="text-[11px] text-slate-400">

@@ -28,7 +28,10 @@ export const RekapLaporanView: React.FC = () => {
   const {
     currentUser,
     getCurrentStudent,
+    getCurrentTeacher,
+    getStudentsForTeacher,
     getCurrentMentor,
+    getStudentsForMentor,
     students,
     teachers,
     mentors,
@@ -46,6 +49,7 @@ export const RekapLaporanView: React.FC = () => {
   const isMentor = currentUser.role === 'mentor';
 
   const currentStudent = getCurrentStudent();
+  const currentTeacher = getCurrentTeacher();
   const currentMentor = getCurrentMentor();
 
   const [search, setSearch] = useState('');
@@ -77,15 +81,17 @@ export const RekapLaporanView: React.FC = () => {
       return currentStudent ? [currentStudent] : [];
     }
 
-    if (isMentor && currentMentor) {
-      // Mentor can view students at their company DUDI (or fallback to all if none mapped)
-      const atPlace = students.filter(s => s.tempat_pkl_id === currentMentor.tempat_pkl_id);
-      return atPlace.length > 0 ? atPlace : students;
+    if (isMentor) {
+      return getStudentsForMentor(currentMentor);
     }
 
-    // Guru and Admin have access to all students
+    if (isGuru) {
+      return getStudentsForTeacher(currentTeacher);
+    }
+
+    // Admin has access to all students
     return students;
-  }, [isSiswa, isMentor, currentStudent, currentMentor, students]);
+  }, [isSiswa, isMentor, isGuru, currentStudent, currentMentor, currentTeacher, students, getStudentsForMentor, getStudentsForTeacher]);
 
   // Filtered Students
   const filteredStudents = useMemo(() => {
@@ -121,16 +127,16 @@ export const RekapLaporanView: React.FC = () => {
   const paginatedStudents = filteredStudents.slice(startIndex, endIndex);
 
   // Calculate metrics
-  const totalStudents = students.length;
-  const avgFinalScore = scores.length > 0
-    ? (scores.reduce((acc, s) => acc + s.total_score, 0) / scores.length).toFixed(1)
+  const totalStudents = accessibleStudents.length;
+  const scoredStudents = scores.filter(s => accessibleStudents.some(st => st.id === s.student_id));
+  const avgFinalScore = scoredStudents.length > 0
+    ? (scoredStudents.reduce((acc, s) => acc + s.total_score, 0) / scoredStudents.length).toFixed(1)
     : '0';
 
-  const scoredStudents = scores.filter(s => students.some(st => st.id === s.student_id));
   const passedCount = scoredStudents.filter(s => s.total_score >= 60 && !s.predikat.startsWith('D')).length;
   const passRatePercentage = scoredStudents.length > 0
     ? Math.round((passedCount / scoredStudents.length) * 100)
-    : 100;
+    : 0;
 
   // Individual metrics for Siswa view
   const myScore = currentStudent ? scores.find(s => s.student_id === currentStudent.id) : undefined;
@@ -307,10 +313,10 @@ export const RekapLaporanView: React.FC = () => {
               <Award className="w-3.5 h-3.5 text-blue-600" /> Nilai Akhir & Predikat
             </span>
             <p className="text-xl font-black text-blue-700 mt-1">
-              {myScore?.total_score || '-'} <span className="text-xs text-slate-400 font-normal">/ 100</span>
+              {myScore ? myScore.total_score : 0} <span className="text-xs text-slate-400 font-normal">/ 100</span>
             </p>
             <p className="text-[11px] text-blue-600 font-semibold mt-0.5">
-              Predikat: {myScore?.predikat || 'A (Sangat Memuaskan)'}
+              Predikat: {myScore?.predikat || 'Belum Dinilai'}
             </p>
           </div>
 
@@ -460,14 +466,14 @@ export const RekapLaporanView: React.FC = () => {
                         {dailyCount}H / {weeklyCount}M
                       </td>
                       <td className="px-4 py-3 text-center font-bold text-slate-900">
-                        {score?.mentor_avg ? `${score.mentor_avg}` : '-'}
+                        {score !== undefined ? `${score.mentor_avg}` : '0'}
                       </td>
                       <td className="px-4 py-3 text-center font-bold text-slate-900">
-                        {score?.guru_avg ? `${score.guru_avg}` : '-'}
+                        {score !== undefined ? `${score.guru_avg}` : '0'}
                       </td>
                       <td className="px-4 py-3 text-center">
                         <span className="font-extrabold text-emerald-700 bg-emerald-100/70 px-2 py-0.5 rounded border border-emerald-200">
-                          {score?.total_score || '-'} ({score?.predikat || '-'})
+                          {score !== undefined ? `${score.total_score} (${score.predikat})` : '0 (Belum Dinilai)'}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-center">

@@ -35,6 +35,10 @@ export const Sidebar: React.FC<{ isOpen: boolean; onCloseMobile?: () => void }> 
     activeTab,
     setActiveTab,
     currentUser,
+    getCurrentTeacher,
+    getStudentsForTeacher,
+    getCurrentMentor,
+    getStudentsForMentor,
     logout,
     journalsDaily,
     journalsWeekly,
@@ -43,8 +47,19 @@ export const Sidebar: React.FC<{ isOpen: boolean; onCloseMobile?: () => void }> 
 
   if (!currentUser) return null;
 
-  const pendingDaily = journalsDaily.filter(j => j.status_validasi === 'pending').length;
-  const pendingWeekly = journalsWeekly.filter(j => j.status_validasi === 'pending').length;
+  const scopedStudentIds =
+    currentUser.role === 'mentor'
+      ? new Set(getStudentsForMentor(getCurrentMentor()).map(s => s.id))
+      : currentUser.role === 'guru'
+      ? new Set(getStudentsForTeacher(getCurrentTeacher()).map(s => s.id))
+      : null;
+
+  const pendingDaily = journalsDaily.filter(
+    j => j.status_validasi === 'pending' && (!scopedStudentIds || scopedStudentIds.has(j.student_id))
+  ).length;
+  const pendingWeekly = journalsWeekly.filter(
+    j => j.status_validasi === 'pending' && (!scopedStudentIds || scopedStudentIds.has(j.student_id))
+  ).length;
 
   const navItems: NavItem[] = [
     {
@@ -59,7 +74,7 @@ export const Sidebar: React.FC<{ isOpen: boolean; onCloseMobile?: () => void }> 
       label: 'Manajemen Data PKL',
       subLabel: 'Siswa, Guru, DUDI & Mitra',
       icon: Database,
-      roles: ['admin', 'guru']
+      roles: ['admin']
     },
     {
       id: 'user-management',

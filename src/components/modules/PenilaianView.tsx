@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Award,
   CheckCircle2,
@@ -8,35 +8,77 @@ import {
   FileCheck2,
   Printer,
   Sparkles,
-  ShieldAlert
+  ShieldAlert,
+  Lock
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { MentorScoreAspects, GuruScoreAspects, Score } from '../../types';
+
+const ZERO_MENTOR_ASPECTS: MentorScoreAspects = {
+  disiplin: 0,
+  tanggung_jawab: 0,
+  etika: 0,
+  teknis: 0,
+  komunikasi: 0,
+  kerja_sama: 0,
+  inisiatif: 0,
+  ketelitian: 0,
+  adaptasi: 0,
+  kualitas_kerja: 0
+};
+
+const ZERO_GURU_ASPECTS: GuruScoreAspects = {
+  jurnal: 0,
+  sikap: 0,
+  monitoring: 0,
+  laporan: 0,
+  kompetensi: 0,
+  presentasi: 0
+};
 
 export const PenilaianView: React.FC = () => {
   const {
     currentUser,
     getCurrentStudent,
+    getCurrentTeacher,
+    getStudentsForTeacher,
+    getCurrentMentor,
+    getStudentsForMentor,
     students,
     teachers,
     mentors,
     places,
     scores,
     saveMentorScore,
-    saveGuruScore
+    saveGuruScore,
+    addToast
   } = useApp();
 
   const isSiswa = currentUser.role === 'siswa';
+  const isMentorOnly = currentUser.role === 'mentor';
+  const isGuruOnly = currentUser.role === 'guru';
   const isGuru = currentUser.role === 'guru' || currentUser.role === 'admin';
   const isMentor = currentUser.role === 'mentor' || currentUser.role === 'admin';
 
   const currentStudent = getCurrentStudent();
+  const currentTeacher = getCurrentTeacher();
+  const currentMentor = getCurrentMentor();
+
+  const visibleStudents = React.useMemo(() => {
+    if (isSiswa) return currentStudent ? [currentStudent] : [];
+    if (isMentorOnly) return getStudentsForMentor(currentMentor);
+    if (isGuruOnly) return getStudentsForTeacher(currentTeacher);
+    return students;
+  }, [isSiswa, isMentorOnly, isGuruOnly, currentStudent, currentMentor, currentTeacher, students, mentors, teachers, getStudentsForMentor, getStudentsForTeacher]);
+
   const [selectedStudentId, setSelectedStudentId] = useState<string>(
-    isSiswa && currentStudent ? currentStudent.id : students[0]?.id || ''
+    visibleStudents[0]?.id || ''
   );
 
-  const selectedStudent = students.find(s => s.id === selectedStudentId);
-  const currentScore: Score | undefined = scores.find(s => s.student_id === selectedStudentId);
+  const selectedStudent = visibleStudents.find(s => s.id === selectedStudentId);
+  const currentScore: Score | undefined = selectedStudent
+    ? scores.find(s => s.student_id === selectedStudent.id)
+    : undefined;
   const teacher = teachers.find(t => t.id === selectedStudent?.guru_id);
   const mentor = mentors.find(m => m.id === selectedStudent?.mentor_id);
   const place = places.find(p => p.id === selectedStudent?.tempat_pkl_id);
@@ -46,37 +88,52 @@ export const PenilaianView: React.FC = () => {
 
   // Mentor 10 Aspects State
   const [mentorAspects, setMentorAspects] = useState<MentorScoreAspects>(
-    currentScore?.mentor_scores || {
-      disiplin: 90,
-      tanggung_jawab: 92,
-      etika: 95,
-      teknis: 92,
-      komunikasi: 88,
-      kerja_sama: 90,
-      inisiatif: 88,
-      ketelitian: 90,
-      adaptasi: 95,
-      kualitas_kerja: 94
-    }
+    currentScore?.mentor_scores || { ...ZERO_MENTOR_ASPECTS }
   );
   const [mentorNotes, setMentorNotes] = useState(
-    currentScore?.catatan_kelulusan || 'Siswa menunjukkan performa sangat baik dalam implementasi sprint software di industri.'
+    currentScore?.catatan_kelulusan || ''
   );
 
   // Guru 6 Aspects State
   const [guruAspects, setGuruAspects] = useState<GuruScoreAspects>(
-    currentScore?.guru_scores || {
-      jurnal: 92,
-      sikap: 95,
-      monitoring: 92,
-      laporan: 90,
-      kompetensi: 94,
-      presentasi: 90
-    }
+    currentScore?.guru_scores || { ...ZERO_GURU_ASPECTS }
   );
   const [guruNotes, setGuruNotes] = useState(
-    currentScore?.catatan_kelulusan || 'Laporan PKL disusun dengan rapi, metodologi pengembangan RPL terstruktur.'
+    currentScore?.catatan_kelulusan || ''
   );
+
+  // Keep selected student scoped strictly to visibleStudents
+  useEffect(() => {
+    if (visibleStudents.length === 0) {
+      if (selectedStudentId !== '') setSelectedStudentId('');
+      return;
+    }
+    if (!visibleStudents.some(s => s.id === selectedStudentId)) {
+      setSelectedStudentId(visibleStudents[0].id);
+    }
+  }, [selectedStudentId, visibleStudents]);
+
+  // Lock Siswa role strictly to read-only rekap tab
+  useEffect(() => {
+    if (isSiswa && evaluatorTab !== 'rekap') {
+      setEvaluatorTab('rekap');
+    }
+  }, [isSiswa, evaluatorTab]);
+
+  // Keep aspect forms synchronized with currentScore (defaults to 0 if not yet rated)
+  useEffect(() => {
+    if (currentScore) {
+      setMentorAspects(currentScore.mentor_scores);
+      setGuruAspects(currentScore.guru_scores);
+      setMentorNotes(currentScore.catatan_kelulusan || '');
+      setGuruNotes(currentScore.catatan_kelulusan || '');
+    } else {
+      setMentorAspects({ ...ZERO_MENTOR_ASPECTS });
+      setGuruAspects({ ...ZERO_GURU_ASPECTS });
+      setMentorNotes('');
+      setGuruNotes('');
+    }
+  }, [selectedStudentId, currentScore]);
 
   // Sync state when student changes
   const handleStudentChange = (stId: string) => {
@@ -85,29 +142,11 @@ export const PenilaianView: React.FC = () => {
     if (existing) {
       setMentorAspects(existing.mentor_scores);
       setGuruAspects(existing.guru_scores);
-      setMentorNotes(existing.catatan_kelulusan);
-      setGuruNotes(existing.catatan_kelulusan);
+      setMentorNotes(existing.catatan_kelulusan || '');
+      setGuruNotes(existing.catatan_kelulusan || '');
     } else {
-      setMentorAspects({
-        disiplin: 85,
-        tanggung_jawab: 85,
-        etika: 85,
-        teknis: 85,
-        komunikasi: 85,
-        kerja_sama: 85,
-        inisiatif: 85,
-        ketelitian: 85,
-        adaptasi: 85,
-        kualitas_kerja: 85
-      });
-      setGuruAspects({
-        jurnal: 85,
-        sikap: 85,
-        monitoring: 85,
-        laporan: 85,
-        kompetensi: 85,
-        presentasi: 85
-      });
+      setMentorAspects({ ...ZERO_MENTOR_ASPECTS });
+      setGuruAspects({ ...ZERO_GURU_ASPECTS });
       setMentorNotes('');
       setGuruNotes('');
     }
@@ -183,10 +222,18 @@ export const PenilaianView: React.FC = () => {
   const predikatObj = getPredikat(finalScore);
 
   const handleSaveMentorEvaluation = () => {
+    if (!isMentor) {
+      addToast('Akses Ditolak: Hanya Pembimbing DUDI dan Administrator yang dapat memberikan penilaian DUDI.', 'error');
+      return;
+    }
     saveMentorScore(selectedStudentId, mentorAspects, mentorNotes);
   };
 
   const handleSaveGuruEvaluation = () => {
+    if (!isGuru) {
+      addToast('Akses Ditolak: Hanya Guru Pembimbing dan Administrator yang dapat memberikan penilaian Guru.', 'error');
+      return;
+    }
     saveGuruScore(selectedStudentId, guruAspects, guruNotes);
   };
 
@@ -205,22 +252,40 @@ export const PenilaianView: React.FC = () => {
           </p>
         </div>
 
-        {/* Student Selector */}
-        {!isSiswa && (
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-slate-600">Pilih Siswa:</span>
-            <select
-              value={selectedStudentId}
-              onChange={e => handleStudentChange(e.target.value)}
-              className="px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 outline-hidden focus:ring-2 focus:ring-emerald-500 shadow-xs"
-            >
-              {students.map(st => (
-                <option key={st.id} value={st.id}>{st.nama} - {st.kelas}</option>
-              ))}
-            </select>
+        {/* Student Selector / Read-only Badge for Siswa */}
+        {isSiswa ? (
+          <div className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-100 border border-slate-200 rounded-xl text-xs text-slate-600 font-medium self-start sm:self-auto">
+            <Lock className="w-4 h-4 text-slate-400" />
+            <span>Mode Lihat Nilai (SISWA)</span>
           </div>
+        ) : (
+          visibleStudents.length > 0 && (
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-slate-600">Pilih Siswa:</span>
+              <select
+                value={selectedStudentId}
+                onChange={e => handleStudentChange(e.target.value)}
+                className="px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-bold text-slate-800 outline-hidden focus:ring-2 focus:ring-emerald-500 shadow-xs"
+              >
+                {visibleStudents.map(st => (
+                  <option key={st.id} value={st.id}>{st.nama} - {st.kelas}</option>
+                ))}
+              </select>
+            </div>
+          )
         )}
       </div>
+
+      {!selectedStudent ? (
+        <div className="bg-white p-12 rounded-2xl border border-slate-200 text-center text-slate-400">
+          <Award className="w-12 h-12 mx-auto mb-2 text-slate-300" />
+          <p className="text-sm font-semibold text-slate-600">Belum ada siswa bimbingan yang terdaftar.</p>
+          <p className="text-xs text-slate-400 mt-1">
+            Pastikan data siswa telah ditempatkan pada DUDI dan pembimbing lapangan yang sesuai di Manajemen Data PKL.
+          </p>
+        </div>
+      ) : (
+        <>
 
       {/* Selected Student Card */}
       {selectedStudent && (
@@ -276,27 +341,31 @@ export const PenilaianView: React.FC = () => {
           <FileCheck2 className="w-4 h-4" /> Rangkuman Transkrip Nilai
         </button>
 
-        <button
-          onClick={() => setEvaluatorTab('mentor')}
-          className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl transition-all ${
-            evaluatorTab === 'mentor'
-              ? 'bg-emerald-700 text-white shadow-xs'
-              : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-          }`}
-        >
-          <Building2 className="w-4 h-4" /> Rubrik Penilaian DUDI (10 Aspek)
-        </button>
+        {!isSiswa && (
+          <>
+            <button
+              onClick={() => setEvaluatorTab('mentor')}
+              className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl transition-all ${
+                evaluatorTab === 'mentor'
+                  ? 'bg-emerald-700 text-white shadow-xs'
+                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+              }`}
+            >
+              <Building2 className="w-4 h-4" /> Rubrik Penilaian DUDI (10 Aspek)
+            </button>
 
-        <button
-          onClick={() => setEvaluatorTab('guru')}
-          className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl transition-all ${
-            evaluatorTab === 'guru'
-              ? 'bg-emerald-700 text-white shadow-xs'
-              : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-          }`}
-        >
-          <GraduationCap className="w-4 h-4" /> Rubrik Guru Pembimbing (6 Aspek)
-        </button>
+            <button
+              onClick={() => setEvaluatorTab('guru')}
+              className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl transition-all ${
+                evaluatorTab === 'guru'
+                  ? 'bg-emerald-700 text-white shadow-xs'
+                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+              }`}
+            >
+              <GraduationCap className="w-4 h-4" /> Rubrik Guru Pembimbing (6 Aspek)
+            </button>
+          </>
+        )}
       </div>
 
       {/* View: Rekap Transkrip Nilai */}
@@ -437,7 +506,7 @@ export const PenilaianView: React.FC = () => {
       )}
 
       {/* View: Form Pembimbing Lapangan DUDI (10 Aspek) */}
-      {evaluatorTab === 'mentor' && (
+      {!isSiswa && evaluatorTab === 'mentor' && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-2">
             <div>
@@ -468,12 +537,14 @@ export const PenilaianView: React.FC = () => {
                         type="number"
                         min="0"
                         max="100"
+                        disabled={!isMentor}
                         value={val}
                         onChange={e => {
+                          if (!isMentor) return;
                           const num = Math.max(0, Math.min(100, parseInt(e.target.value) || 0));
                           setMentorAspects({ ...mentorAspects, [asp.key]: num });
                         }}
-                        className="w-14 px-1.5 py-1 text-center font-black text-xs text-emerald-950 bg-emerald-50 border border-emerald-300 rounded-lg outline-hidden focus:ring-2 focus:ring-emerald-500"
+                        className="w-14 px-1.5 py-1 text-center font-black text-xs text-emerald-950 bg-emerald-50 border border-emerald-300 rounded-lg outline-hidden focus:ring-2 focus:ring-emerald-500 disabled:opacity-70 disabled:cursor-not-allowed"
                       />
                       <span className="text-[10px] text-slate-400 font-semibold">/ 100</span>
                     </div>
@@ -490,47 +561,53 @@ export const PenilaianView: React.FC = () => {
                       min="0"
                       max="100"
                       step="1"
+                      disabled={!isMentor}
                       value={val}
-                      onChange={e => setMentorAspects({ ...mentorAspects, [asp.key]: Number(e.target.value) })}
-                      className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-emerald-600"
+                      onChange={e => {
+                        if (!isMentor) return;
+                        setMentorAspects({ ...mentorAspects, [asp.key]: Number(e.target.value) });
+                      }}
+                      className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-emerald-600 disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                   </div>
 
                   {/* Buttons 0 - 100 */}
-                  <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-200/60">
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setMentorAspects({ ...mentorAspects, [asp.key]: Math.max(0, val - 5) })}
-                        className="px-1.5 py-0.5 text-[10px] font-bold text-slate-600 bg-white hover:bg-slate-100 rounded border border-slate-200"
-                      >
-                        -5
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setMentorAspects({ ...mentorAspects, [asp.key]: Math.min(100, val + 5) })}
-                        className="px-1.5 py-0.5 text-[10px] font-bold text-slate-600 bg-white hover:bg-slate-100 rounded border border-slate-200"
-                      >
-                        +5
-                      </button>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {[0, 50, 75, 85, 90, 100].map(p => (
+                  {isMentor && (
+                    <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-200/60">
+                      <div className="flex items-center gap-1">
                         <button
-                          key={`m-p-${p}`}
                           type="button"
-                          onClick={() => setMentorAspects({ ...mentorAspects, [asp.key]: p })}
-                          className={`px-1.5 py-0.5 text-[10px] font-bold rounded transition-colors ${
-                            val === p
-                              ? 'bg-emerald-600 text-white shadow-2xs'
-                              : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-                          }`}
+                          onClick={() => setMentorAspects({ ...mentorAspects, [asp.key]: Math.max(0, val - 5) })}
+                          className="px-1.5 py-0.5 text-[10px] font-bold text-slate-600 bg-white hover:bg-slate-100 rounded border border-slate-200"
                         >
-                          {p}
+                          -5
                         </button>
-                      ))}
+                        <button
+                          type="button"
+                          onClick={() => setMentorAspects({ ...mentorAspects, [asp.key]: Math.min(100, val + 5) })}
+                          className="px-1.5 py-0.5 text-[10px] font-bold text-slate-600 bg-white hover:bg-slate-100 rounded border border-slate-200"
+                        >
+                          +5
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {[0, 50, 75, 85, 90, 100].map(p => (
+                          <button
+                            key={`m-p-${p}`}
+                            type="button"
+                            onClick={() => setMentorAspects({ ...mentorAspects, [asp.key]: p })}
+                            className={`px-1.5 py-0.5 text-[10px] font-bold rounded transition-colors ${
+                              val === p
+                                ? 'bg-emerald-600 text-white shadow-2xs'
+                                : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                            }`}
+                          >
+                            {p}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               );
             })}
@@ -542,10 +619,11 @@ export const PenilaianView: React.FC = () => {
             </label>
             <textarea
               rows={3}
+              disabled={!isMentor}
               value={mentorNotes}
               onChange={e => setMentorNotes(e.target.value)}
               placeholder="Tuliskan apresiasi, masukan pengembangan teknis, dan etos kerja industri..."
-              className="w-full p-3 border border-slate-300 rounded-xl text-xs outline-hidden focus:ring-2 focus:ring-emerald-500"
+              className="w-full p-3 border border-slate-300 rounded-xl text-xs outline-hidden focus:ring-2 focus:ring-emerald-500 disabled:bg-slate-50 disabled:text-slate-600 disabled:cursor-not-allowed"
             />
           </div>
 
@@ -563,7 +641,7 @@ export const PenilaianView: React.FC = () => {
       )}
 
       {/* View: Form Guru Pembimbing Sekolah (6 Aspek) */}
-      {evaluatorTab === 'guru' && (
+      {!isSiswa && evaluatorTab === 'guru' && (
         <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-2">
             <div>
@@ -594,12 +672,14 @@ export const PenilaianView: React.FC = () => {
                         type="number"
                         min="0"
                         max="100"
+                        disabled={!isGuru}
                         value={val}
                         onChange={e => {
+                          if (!isGuru) return;
                           const num = Math.max(0, Math.min(100, parseInt(e.target.value) || 0));
                           setGuruAspects({ ...guruAspects, [asp.key]: num });
                         }}
-                        className="w-14 px-1.5 py-1 text-center font-black text-xs text-blue-950 bg-blue-50 border border-blue-300 rounded-lg outline-hidden focus:ring-2 focus:ring-blue-500"
+                        className="w-14 px-1.5 py-1 text-center font-black text-xs text-blue-950 bg-blue-50 border border-blue-300 rounded-lg outline-hidden focus:ring-2 focus:ring-blue-500 disabled:opacity-70 disabled:cursor-not-allowed"
                       />
                       <span className="text-[10px] text-slate-400 font-semibold">/ 100</span>
                     </div>
@@ -616,47 +696,53 @@ export const PenilaianView: React.FC = () => {
                       min="0"
                       max="100"
                       step="1"
+                      disabled={!isGuru}
                       value={val}
-                      onChange={e => setGuruAspects({ ...guruAspects, [asp.key]: Number(e.target.value) })}
-                      className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600"
+                      onChange={e => {
+                        if (!isGuru) return;
+                        setGuruAspects({ ...guruAspects, [asp.key]: Number(e.target.value) });
+                      }}
+                      className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600 disabled:opacity-60 disabled:cursor-not-allowed"
                     />
                   </div>
 
                   {/* Buttons 0 - 100 */}
-                  <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-200/60">
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setGuruAspects({ ...guruAspects, [asp.key]: Math.max(0, val - 5) })}
-                        className="px-1.5 py-0.5 text-[10px] font-bold text-slate-600 bg-white hover:bg-slate-100 rounded border border-slate-200"
-                      >
-                        -5
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setGuruAspects({ ...guruAspects, [asp.key]: Math.min(100, val + 5) })}
-                        className="px-1.5 py-0.5 text-[10px] font-bold text-slate-600 bg-white hover:bg-slate-100 rounded border border-slate-200"
-                      >
-                        +5
-                      </button>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {[0, 50, 75, 85, 90, 100].map(p => (
+                  {isGuru && (
+                    <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-200/60">
+                      <div className="flex items-center gap-1">
                         <button
-                          key={`g-p-${p}`}
                           type="button"
-                          onClick={() => setGuruAspects({ ...guruAspects, [asp.key]: p })}
-                          className={`px-1.5 py-0.5 text-[10px] font-bold rounded transition-colors ${
-                            val === p
-                              ? 'bg-blue-600 text-white shadow-2xs'
-                              : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-                          }`}
+                          onClick={() => setGuruAspects({ ...guruAspects, [asp.key]: Math.max(0, val - 5) })}
+                          className="px-1.5 py-0.5 text-[10px] font-bold text-slate-600 bg-white hover:bg-slate-100 rounded border border-slate-200"
                         >
-                          {p}
+                          -5
                         </button>
-                      ))}
+                        <button
+                          type="button"
+                          onClick={() => setGuruAspects({ ...guruAspects, [asp.key]: Math.min(100, val + 5) })}
+                          className="px-1.5 py-0.5 text-[10px] font-bold text-slate-600 bg-white hover:bg-slate-100 rounded border border-slate-200"
+                        >
+                          +5
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {[0, 50, 75, 85, 90, 100].map(p => (
+                          <button
+                            key={`g-p-${p}`}
+                            type="button"
+                            onClick={() => setGuruAspects({ ...guruAspects, [asp.key]: p })}
+                            className={`px-1.5 py-0.5 text-[10px] font-bold rounded transition-colors ${
+                              val === p
+                                ? 'bg-blue-600 text-white shadow-2xs'
+                                : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                            }`}
+                          >
+                            {p}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               );
             })}
@@ -668,10 +754,11 @@ export const PenilaianView: React.FC = () => {
             </label>
             <textarea
               rows={3}
+              disabled={!isGuru}
               value={guruNotes}
               onChange={e => setGuruNotes(e.target.value)}
               placeholder="Tuliskan catatan evaluasi laporan dan saran pengembangan pasca-PKL..."
-              className="w-full p-3 border border-slate-300 rounded-xl text-xs outline-hidden focus:ring-2 focus:ring-emerald-500"
+              className="w-full p-3 border border-slate-300 rounded-xl text-xs outline-hidden focus:ring-2 focus:ring-emerald-500 disabled:bg-slate-50 disabled:text-slate-600 disabled:cursor-not-allowed"
             />
           </div>
 
@@ -686,6 +773,8 @@ export const PenilaianView: React.FC = () => {
             </div>
           )}
         </div>
+      )}
+        </>
       )}
 
     </div>

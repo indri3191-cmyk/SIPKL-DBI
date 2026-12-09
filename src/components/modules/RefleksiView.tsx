@@ -32,7 +32,9 @@ export const RefleksiView: React.FC = () => {
     currentUser,
     getCurrentStudent,
     getCurrentTeacher,
+    getStudentsForTeacher,
     getCurrentMentor,
+    getStudentsForMentor,
     students,
     places,
     reflections,
@@ -58,21 +60,23 @@ export const RefleksiView: React.FC = () => {
     isSiswa ? 'form' : 'form'
   );
 
-  // Filtered student list for Mentor (restricted to their DUDI) or Guru/Admin (all)
+  // Filtered student list for Mentor, Guru Pembimbing, or Admin
   const eligibleStudents = React.useMemo(() => {
-    if (isSiswa && currentStudent) {
-      return [currentStudent];
+    if (isSiswa) {
+      return currentStudent ? [currentStudent] : [];
     }
-    if (isMentor && currentMentor) {
-      const atPlace = students.filter(s => s.tempat_pkl_id === currentMentor.tempat_pkl_id);
-      return atPlace.length > 0 ? atPlace : students;
+    if (isMentor) {
+      return getStudentsForMentor(currentMentor);
+    }
+    if (isGuru) {
+      return getStudentsForTeacher(currentTeacher);
     }
     return students;
-  }, [isSiswa, isMentor, currentStudent, currentMentor, students]);
+  }, [isSiswa, isMentor, isGuru, currentStudent, currentMentor, currentTeacher, students, getStudentsForMentor, getStudentsForTeacher]);
 
   const [selectedStudentId, setSelectedStudentId] = useState<string>(() => {
     if (isSiswa && currentStudent) return currentStudent.id;
-    return eligibleStudents[0]?.id || students[0]?.id || '';
+    return eligibleStudents[0]?.id || '';
   });
 
   // Keep selectedStudentId valid if eligibleStudents changes
@@ -289,6 +293,11 @@ export const RefleksiView: React.FC = () => {
                 {isMentor && (
                   <span className="text-[10px] bg-blue-50 text-blue-700 font-semibold px-2 py-0.5 rounded-md border border-blue-100">
                     Siswa DUDI Anda ({eligibleStudents.length} Siswa)
+                  </span>
+                )}
+                {isGuru && (
+                  <span className="text-[10px] bg-emerald-50 text-emerald-700 font-semibold px-2 py-0.5 rounded-md border border-emerald-100">
+                    Siswa Bimbingan Anda ({eligibleStudents.length} Siswa)
                   </span>
                 )}
                 {isAdmin && (

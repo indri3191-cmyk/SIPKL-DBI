@@ -18,6 +18,7 @@ export const DashboardMentor: React.FC = () => {
   const {
     currentUser,
     getCurrentMentor,
+    getStudentsForMentor,
     students,
     places,
     journalsDaily,
@@ -26,19 +27,24 @@ export const DashboardMentor: React.FC = () => {
     scores,
     validateJournalDaily,
     validateJournalWeekly,
-    setActiveTab
+    setActiveTab,
+    addToast
   } = useApp();
 
   const currentMentor = getCurrentMentor() || {
-    id: 'mentor-1',
-    nama: currentUser.nama,
-    perusahaan: 'PT Nusantara Digital Solusindo',
-    jabatan: 'Lead Full-Stack Developer',
-    tempat_pkl_id: 'pkl-1'
+    id: '',
+    user_id: currentUser?.id || '',
+    nama: currentUser?.nama || 'Pembimbing DUDI',
+    perusahaan: 'Mitra DUDI',
+    jabatan: 'Pembimbing Lapangan',
+    tempat_pkl_id: '',
+    telepon: ''
   };
 
-  const tempat = places.find(p => p.id === currentMentor.tempat_pkl_id) || places[0];
-  const internStudents = students.filter(s => s.tempat_pkl_id === tempat.id);
+  const tempat = currentMentor.tempat_pkl_id
+    ? places.find(p => p.id === currentMentor.tempat_pkl_id)
+    : undefined;
+  const internStudents = currentMentor.id ? getStudentsForMentor(currentMentor) : [];
   const internIds = internStudents.map(s => s.id);
 
   const pendingDaily = journalsDaily.filter(
@@ -60,7 +66,7 @@ export const DashboardMentor: React.FC = () => {
 
   const handleDisapprove = (j: JurnalHarian) => {
     if (!reviewNote.trim()) {
-      alert('Mohon berikan catatan revisi untuk siswa.');
+      addToast('Mohon berikan catatan revisi untuk siswa.', 'error');
       return;
     }
     validateJournalDaily(j.id, 'disapproved', currentMentor.nama, reviewNote);

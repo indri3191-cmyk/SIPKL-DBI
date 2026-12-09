@@ -52,9 +52,9 @@ const MainContent: React.FC = () => {
       case 'dashboard':
         return renderDashboard();
       case 'master-data':
-        return <DataMasterView />;
+        return currentUser.role === 'admin' ? <DataMasterView /> : renderDashboard();
       case 'user-management':
-        return <UserManagementView />;
+        return currentUser.role === 'admin' ? <UserManagementView /> : renderDashboard();
       case 'jurnal-harian':
         return <JurnalHarianView />;
       case 'jurnal-mingguan':
@@ -70,7 +70,7 @@ const MainContent: React.FC = () => {
       case 'rekap-laporan':
         return <RekapLaporanView />;
       case 'pengaturan-app':
-        return <SettingsView />;
+        return currentUser.role === 'admin' ? <SettingsView /> : renderDashboard();
       default:
         return renderDashboard();
     }

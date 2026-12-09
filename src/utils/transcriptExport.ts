@@ -17,32 +17,39 @@ export function exportTranscriptToNewTab({
   mentor,
   schoolSettings
 }: ExportTranscriptParams): void {
-  const finalScore = score ? score.total_score : 91.5;
-  const predikat = score ? score.predikat : 'A (Sangat Memuaskan)';
-  const nilaiMentor = score ? score.mentor_avg : 91.2;
-  const nilaiGuru = score ? score.guru_avg : 92.0;
+  const finalScore = score ? score.total_score : 0;
+  const predikat = score ? score.predikat : 'D (Perlu Remedial PKL)';
+  const nilaiMentor = score ? score.mentor_avg : 0;
+  const nilaiGuru = score ? score.guru_avg : 0;
   const isLulus = finalScore >= 60 && !predikat.startsWith('D');
 
+  const getKategori = (val: number) => {
+    if (val >= 85) return 'Amat Baik';
+    if (val >= 75) return 'Baik';
+    if (val >= 60) return 'Cukup';
+    return 'Kurang';
+  };
+
   const mentorAspects = score?.mentor_scores || {
-    disiplin: 90,
-    tanggung_jawab: 92,
-    etika: 95,
-    teknis: 92,
-    komunikasi: 88,
-    kerja_sama: 90,
-    inisiatif: 88,
-    ketelitian: 90,
-    adaptasi: 95,
-    kualitas_kerja: 94
+    disiplin: 0,
+    tanggung_jawab: 0,
+    etika: 0,
+    teknis: 0,
+    komunikasi: 0,
+    kerja_sama: 0,
+    inisiatif: 0,
+    ketelitian: 0,
+    adaptasi: 0,
+    kualitas_kerja: 0
   };
 
   const guruAspects = score?.guru_scores || {
-    jurnal: 92,
-    sikap: 95,
-    monitoring: 92,
-    laporan: 90,
-    kompetensi: 94,
-    presentasi: 90
+    jurnal: 0,
+    sikap: 0,
+    monitoring: 0,
+    laporan: 0,
+    kompetensi: 0,
+    presentasi: 0
   };
 
   const certificateNo = `421.5/PKL-RPL/DBI/${new Date().getFullYear()}/${student.nisn.slice(-4)}`;
@@ -477,16 +484,16 @@ export function exportTranscriptToNewTab({
           </tr>
         </thead>
         <tbody>
-          <tr><td class="text-center">1</td><td>Kedisiplinan & Kepatuhan Aturan DUDI</td><td class="text-center font-bold">${mentorAspects.disiplin}</td><td class="text-center">${mentorAspects.disiplin >= 85 ? 'Amat Baik' : 'Baik'}</td></tr>
-          <tr><td class="text-center">2</td><td>Tanggung Jawab Penugasan Modul</td><td class="text-center font-bold">${mentorAspects.tanggung_jawab}</td><td class="text-center">${mentorAspects.tanggung_jawab >= 85 ? 'Amat Baik' : 'Baik'}</td></tr>
-          <tr><td class="text-center">3</td><td>Etika & Integritas Profesional</td><td class="text-center font-bold">${mentorAspects.etika}</td><td class="text-center">${mentorAspects.etika >= 85 ? 'Amat Baik' : 'Baik'}</td></tr>
-          <tr><td class="text-center">4</td><td>Kemampuan Teknis (Hard Skills RPL)</td><td class="text-center font-bold">${mentorAspects.teknis}</td><td class="text-center">${mentorAspects.teknis >= 85 ? 'Amat Baik' : 'Baik'}</td></tr>
-          <tr><td class="text-center">5</td><td>Komunikasi Interpersonal & Standup</td><td class="text-center font-bold">${mentorAspects.komunikasi}</td><td class="text-center">${mentorAspects.komunikasi >= 85 ? 'Amat Baik' : 'Baik'}</td></tr>
-          <tr><td class="text-center">6</td><td>Kerja Sama Tim (Teamwork in Sprint)</td><td class="text-center font-bold">${mentorAspects.kerja_sama}</td><td class="text-center">${mentorAspects.kerja_sama >= 85 ? 'Amat Baik' : 'Baik'}</td></tr>
-          <tr><td class="text-center">7</td><td>Inisiatif & Kreativitas Problem Solving</td><td class="text-center font-bold">${mentorAspects.inisiatif}</td><td class="text-center">${mentorAspects.inisiatif >= 85 ? 'Amat Baik' : 'Baik'}</td></tr>
-          <tr><td class="text-center">8</td><td>Ketelitian & Pengujian Program (QA)</td><td class="text-center font-bold">${mentorAspects.ketelitian}</td><td class="text-center">${mentorAspects.ketelitian >= 85 ? 'Amat Baik' : 'Baik'}</td></tr>
-          <tr><td class="text-center">9</td><td>Kemampuan Adaptasi Workflow DUDI</td><td class="text-center font-bold">${mentorAspects.adaptasi}</td><td class="text-center">${mentorAspects.adaptasi >= 85 ? 'Amat Baik' : 'Baik'}</td></tr>
-          <tr><td class="text-center">10</td><td>Mutu Hasil Kerja (Deliverables Software)</td><td class="text-center font-bold">${mentorAspects.kualitas_kerja}</td><td class="text-center">${mentorAspects.kualitas_kerja >= 85 ? 'Amat Baik' : 'Baik'}</td></tr>
+          <tr><td class="text-center">1</td><td>Kedisiplinan & Kepatuhan Aturan DUDI</td><td class="text-center font-bold">${mentorAspects.disiplin}</td><td class="text-center">${getKategori(mentorAspects.disiplin)}</td></tr>
+          <tr><td class="text-center">2</td><td>Tanggung Jawab Penugasan Modul</td><td class="text-center font-bold">${mentorAspects.tanggung_jawab}</td><td class="text-center">${getKategori(mentorAspects.tanggung_jawab)}</td></tr>
+          <tr><td class="text-center">3</td><td>Etika & Integritas Profesional</td><td class="text-center font-bold">${mentorAspects.etika}</td><td class="text-center">${getKategori(mentorAspects.etika)}</td></tr>
+          <tr><td class="text-center">4</td><td>Kemampuan Teknis (Hard Skills RPL)</td><td class="text-center font-bold">${mentorAspects.teknis}</td><td class="text-center">${getKategori(mentorAspects.teknis)}</td></tr>
+          <tr><td class="text-center">5</td><td>Komunikasi Interpersonal & Standup</td><td class="text-center font-bold">${mentorAspects.komunikasi}</td><td class="text-center">${getKategori(mentorAspects.komunikasi)}</td></tr>
+          <tr><td class="text-center">6</td><td>Kerja Sama Tim (Teamwork in Sprint)</td><td class="text-center font-bold">${mentorAspects.kerja_sama}</td><td class="text-center">${getKategori(mentorAspects.kerja_sama)}</td></tr>
+          <tr><td class="text-center">7</td><td>Inisiatif & Kreativitas Problem Solving</td><td class="text-center font-bold">${mentorAspects.inisiatif}</td><td class="text-center">${getKategori(mentorAspects.inisiatif)}</td></tr>
+          <tr><td class="text-center">8</td><td>Ketelitian & Pengujian Program (QA)</td><td class="text-center font-bold">${mentorAspects.ketelitian}</td><td class="text-center">${getKategori(mentorAspects.ketelitian)}</td></tr>
+          <tr><td class="text-center">9</td><td>Kemampuan Adaptasi Workflow DUDI</td><td class="text-center font-bold">${mentorAspects.adaptasi}</td><td class="text-center">${getKategori(mentorAspects.adaptasi)}</td></tr>
+          <tr><td class="text-center">10</td><td>Mutu Hasil Kerja (Deliverables Software)</td><td class="text-center font-bold">${mentorAspects.kualitas_kerja}</td><td class="text-center">${getKategori(mentorAspects.kualitas_kerja)}</td></tr>
         </tbody>
       </table>
     </div>
@@ -507,12 +514,12 @@ export function exportTranscriptToNewTab({
           </tr>
         </thead>
         <tbody>
-          <tr><td class="text-center">1</td><td>Ketertiban & Mutu Jurnal PKL</td><td class="text-center font-bold">${guruAspects.jurnal}</td><td class="text-center">${guruAspects.jurnal >= 85 ? 'Amat Baik' : 'Baik'}</td></tr>
-          <tr><td class="text-center">2</td><td>Sikap, Etika & Karakter Siswa</td><td class="text-center font-bold">${guruAspects.sikap}</td><td class="text-center">${guruAspects.sikap >= 85 ? 'Amat Baik' : 'Baik'}</td></tr>
-          <tr><td class="text-center">3</td><td>Capaian Aspek Monitoring Pengawasan</td><td class="text-center font-bold">${guruAspects.monitoring}</td><td class="text-center">${guruAspects.monitoring >= 85 ? 'Amat Baik' : 'Baik'}</td></tr>
-          <tr><td class="text-center">4</td><td>Sistematika & Dokumen Laporan PKL</td><td class="text-center font-bold">${guruAspects.laporan}</td><td class="text-center">${guruAspects.laporan >= 85 ? 'Amat Baik' : 'Baik'}</td></tr>
-          <tr><td class="text-center">5</td><td>Penguasaan Kompetensi Kejuruan RPL</td><td class="text-center font-bold">${guruAspects.kompetensi}</td><td class="text-center">${guruAspects.kompetensi >= 85 ? 'Amat Baik' : 'Baik'}</td></tr>
-          <tr><td class="text-center">6</td><td>Ujian Sidang & Presentasi PKL</td><td class="text-center font-bold">${guruAspects.presentasi}</td><td class="text-center">${guruAspects.presentasi >= 85 ? 'Amat Baik' : 'Baik'}</td></tr>
+          <tr><td class="text-center">1</td><td>Ketertiban & Mutu Jurnal PKL</td><td class="text-center font-bold">${guruAspects.jurnal}</td><td class="text-center">${getKategori(guruAspects.jurnal)}</td></tr>
+          <tr><td class="text-center">2</td><td>Sikap, Etika & Karakter Siswa</td><td class="text-center font-bold">${guruAspects.sikap}</td><td class="text-center">${getKategori(guruAspects.sikap)}</td></tr>
+          <tr><td class="text-center">3</td><td>Capaian Aspek Monitoring Pengawasan</td><td class="text-center font-bold">${guruAspects.monitoring}</td><td class="text-center">${getKategori(guruAspects.monitoring)}</td></tr>
+          <tr><td class="text-center">4</td><td>Sistematika & Dokumen Laporan PKL</td><td class="text-center font-bold">${guruAspects.laporan}</td><td class="text-center">${getKategori(guruAspects.laporan)}</td></tr>
+          <tr><td class="text-center">5</td><td>Penguasaan Kompetensi Kejuruan RPL</td><td class="text-center font-bold">${guruAspects.kompetensi}</td><td class="text-center">${getKategori(guruAspects.kompetensi)}</td></tr>
+          <tr><td class="text-center">6</td><td>Ujian Sidang & Presentasi PKL</td><td class="text-center font-bold">${guruAspects.presentasi}</td><td class="text-center">${getKategori(guruAspects.presentasi)}</td></tr>
         </tbody>
       </table>
     </div>

@@ -21,6 +21,7 @@ export const DashboardGuru: React.FC = () => {
   const {
     currentUser,
     getCurrentTeacher,
+    getStudentsForTeacher,
     students,
     places,
     journalsDaily,
@@ -29,18 +30,14 @@ export const DashboardGuru: React.FC = () => {
     scores,
     validateJournalDaily,
     validateJournalWeekly,
-    setActiveTab
+    setActiveTab,
+    addToast
   } = useApp();
 
-  const currentTeacher = getCurrentTeacher() || {
-    id: 'guru-1',
-    nama: currentUser.nama,
-    nip: '19850412 201001 2 021',
-    spesialisasi: 'Pemrograman Web & Basis Data Relasional'
-  };
+  const currentTeacher = getCurrentTeacher();
 
   // Get students assigned to this teacher
-  const supervisedStudents = students.filter(s => s.guru_id === currentTeacher.id);
+  const supervisedStudents = getStudentsForTeacher(currentTeacher);
   const supervisedIds = supervisedStudents.map(s => s.id);
 
   // Filter journals for supervised students
@@ -51,7 +48,9 @@ export const DashboardGuru: React.FC = () => {
     j => supervisedIds.includes(j.student_id) && j.status_validasi === 'pending'
   );
 
-  const teacherMonitorings = monitorings.filter(m => m.guru_id === currentTeacher.id);
+  const teacherMonitorings = currentTeacher
+    ? monitorings.filter(m => supervisedIds.includes(m.student_id))
+    : [];
 
   // State for quick review modal
   const [selectedDaily, setSelectedDaily] = useState<JurnalHarian | null>(null);
@@ -59,17 +58,17 @@ export const DashboardGuru: React.FC = () => {
   const [validationNote, setValidationNote] = useState('');
 
   const handleApproveDaily = (journal: JurnalHarian) => {
-    validateJournalDaily(journal.id, 'approved', currentTeacher.nama, validationNote || 'Disetujui oleh Guru Pembimbing.');
+    validateJournalDaily(journal.id, 'approved', currentTeacher?.nama || currentUser.nama, validationNote || 'Disetujui oleh Guru Pembimbing.');
     setSelectedDaily(null);
     setValidationNote('');
   };
 
   const handleDisapproveDaily = (journal: JurnalHarian) => {
     if (!validationNote.trim()) {
-      alert('Mohon tuliskan catatan revisi/alasan penolakan untuk siswa.');
+      addToast('Mohon tuliskan catatan revisi/alasan penolakan untuk siswa.', 'error');
       return;
     }
-    validateJournalDaily(journal.id, 'disapproved', currentTeacher.nama, validationNote);
+    validateJournalDaily(journal.id, 'disapproved', currentTeacher?.nama || currentUser.nama, validationNote);
     setSelectedDaily(null);
     setValidationNote('');
   };
@@ -85,9 +84,9 @@ export const DashboardGuru: React.FC = () => {
               <Sparkles className="w-3.5 h-3.5 text-emerald-300" />
               Portal Guru Pembimbing PKL RPL
             </span>
-            <h1 className="text-xl sm:text-2xl font-black">{currentTeacher.nama}</h1>
+            <h1 className="text-xl sm:text-2xl font-black">{currentTeacher?.nama || currentUser.nama}</h1>
             <p className="text-xs text-emerald-100 mt-1">
-              NIP: <span className="font-mono text-white">{currentTeacher.nip}</span> • Spesialisasi: <span className="text-white">{currentTeacher.spesialisasi}</span>
+              NIP: <span className="font-mono text-white">{currentTeacher?.nip || '-'}</span> • Spesialisasi: <span className="text-white">{currentTeacher?.spesialisasi || 'Pembimbing PKL'}</span>
             </p>
           </div>
 
